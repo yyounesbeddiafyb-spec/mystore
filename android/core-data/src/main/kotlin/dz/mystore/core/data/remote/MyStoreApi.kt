@@ -1,0 +1,222 @@
+package dz.mystore.core.data.remote
+
+import retrofit2.Response
+import retrofit2.http.Body
+import retrofit2.http.GET
+import retrofit2.http.Header
+import retrofit2.http.PATCH
+import retrofit2.http.POST
+import retrofit2.http.PUT
+import retrofit2.http.Path
+import retrofit2.http.Query
+
+interface MyStoreApi {
+    // Auth
+    @POST("api/v1/auth/login")
+    suspend fun login(@Body req: LoginRequestDto): Response<AuthTokensResponseDto>
+
+    @POST("api/v1/auth/refresh")
+    suspend fun refresh(@Body req: RefreshRequestDto): Response<AuthTokensResponseDto>
+
+    @POST("api/v1/auth/logout")
+    suspend fun logout(@Body req: LogoutRequestDto): Response<Unit>
+
+    // Worker Operations (Strictly Worker DTOs)
+    @GET("api/v1/fabrics")
+    suspend fun listWorkerFabrics(): Response<List<WorkerFabricDto>>
+
+    @GET("api/v1/orders")
+    suspend fun listWorkerOrders(
+        @Query("status") status: String? = null,
+        @Query("q") q: String? = null
+    ): Response<List<WorkerOrderDto>>
+
+    @POST("api/v1/orders/custom")
+    suspend fun createCustomOrder(
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body req: CreateCustomOrderRequest
+    ): Response<WorkerOrderDto>
+
+    @POST("api/v1/orders/bricole")
+    suspend fun createBricoleOrder(
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body req: CreateBricoleRequest
+    ): Response<WorkerOrderDto>
+
+    @POST("api/v1/orders/tailoring-only")
+    suspend fun createTailoringOnlyOrder(
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body req: CreateTailoringOnlyRequest
+    ): Response<WorkerOrderDto>
+
+    @POST("api/v1/orders/fabric-sale")
+    suspend fun createFabricSale(
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body req: CreateFabricSaleRequest
+    ): Response<WorkerFabricSaleDto>
+
+    @POST("api/v1/orders/{id}/deposits")
+    suspend fun addOrderDeposit(
+        @Path("id") orderId: String,
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body req: AddDepositRequest
+    ): Response<WorkerOrderDto>
+
+    @PATCH("api/v1/orders/{id}/status")
+    suspend fun updateOrderStatus(
+        @Path("id") orderId: String,
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body req: UpdateOrderStatusRequest
+    ): Response<WorkerOrderDto>
+
+    @POST("api/v1/orders/{id}/deliver")
+    suspend fun deliverOrder(
+        @Path("id") orderId: String,
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body req: DeliverOrderRequest
+    ): Response<WorkerOrderDto>
+
+    @POST("api/v1/orders/{id}/cancel")
+    suspend fun cancelOrder(
+        @Path("id") orderId: String,
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body req: CancelOrderRequest
+    ): Response<WorkerOrderDto>
+
+    // Ready-Made Abayas (Worker)
+    @GET("api/v1/ready-made")
+    suspend fun listWorkerReadyMade(@Query("status") status: String? = null): Response<List<WorkerReadyMadeDto>>
+
+    @POST("api/v1/ready-made/produce")
+    suspend fun produceReadyMade(
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body req: ProduceReadyMadeRequest
+    ): Response<WorkerReadyMadeDto>
+
+    @POST("api/v1/ready-made/{id}/sell")
+    suspend fun sellReadyMade(
+        @Path("id") abayaId: String,
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body req: SellReadyMadeRequest
+    ): Response<WorkerReadyMadeSaleDto>
+
+    @POST("api/v1/ready-made/{id}/return")
+    suspend fun returnReadyMade(
+        @Path("id") abayaId: String,
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body req: ReturnReadyMadeRequest
+    ): Response<WorkerReadyMadeDto>
+
+    // Debts & Expenses
+    @GET("api/v1/debts")
+    suspend fun listDebts(@Query("status") status: String? = null): Response<List<CustomerDebtDto>>
+
+    @POST("api/v1/debts/{id}/payments")
+    suspend fun repayDebt(
+        @Path("id") debtId: String,
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body req: RepayDebtRequest
+    ): Response<CustomerDebtDto>
+
+    @GET("api/v1/expenses")
+    suspend fun listExpenses(): Response<List<ExpenseDto>>
+
+    @POST("api/v1/expenses")
+    suspend fun createExpense(
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body req: CreateExpenseRequest
+    ): Response<ExpenseDto>
+
+    // Admin Endpoints (In-Memory Only in :feature-admin!)
+    @GET("api/v1/admin/reports/dashboard")
+    suspend fun getAdminDashboard(
+        @Query("period") period: String = "monthly",
+        @Query("from") from: String? = null,
+        @Query("to") to: String? = null
+    ): Response<AdminDashboardReportDto>
+
+    @GET("api/v1/fabrics")
+    suspend fun listAdminFabrics(): Response<List<AdminFabricDto>>
+
+    @POST("api/v1/admin/fabrics")
+    suspend fun createAdminFabric(
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body req: CreateFabricAdminRequest
+    ): Response<AdminFabricDto>
+
+    @POST("api/v1/admin/fabrics/{id}/restock")
+    suspend fun restockAdminFabric(
+        @Path("id") fabricId: String,
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body req: RestockFabricAdminRequest
+    ): Response<AdminFabricDto>
+
+    @PATCH("api/v1/admin/fabrics/{id}")
+    suspend fun updateAdminFabric(
+        @Path("id") fabricId: String,
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body req: UpdateFabricAdminRequest
+    ): Response<AdminFabricDto>
+
+    @GET("api/v1/admin/settings")
+    suspend fun getShopSettings(): Response<ShopSettingsDto>
+
+    @PUT("api/v1/admin/settings/tailoring-cut")
+    suspend fun updateTailoringCut(
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body req: UpdateTailoringCutRequest
+    ): Response<ShopSettingsDto>
+
+    @GET("api/v1/admin/tailors/balance")
+    suspend fun getTailorBalances(): Response<List<TailorBalanceDto>>
+
+    @POST("api/v1/admin/tailors/payouts")
+    suspend fun createTailorPayout(
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body req: TailorPayoutAdminRequest
+    ): Response<Unit>
+
+    @POST("api/v1/admin/owner-draws")
+    suspend fun createOwnerDraw(
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body req: OwnerEquityAdminRequest
+    ): Response<Unit>
+
+    @POST("api/v1/admin/owner-injections")
+    suspend fun createOwnerInjection(
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body req: OwnerEquityAdminRequest
+    ): Response<Unit>
+
+    @POST("api/v1/admin/cashbox/reconciliations")
+    suspend fun createCashboxReconciliation(
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body req: CashboxReconciliationAdminRequest
+    ): Response<CashboxReconciliationDto>
+
+    @GET("api/v1/admin/users")
+    suspend fun listAdminUsers(): Response<List<AdminUserDto>>
+
+    @POST("api/v1/admin/users")
+    suspend fun createAdminUser(
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body req: CreateUserAdminRequest
+    ): Response<AdminUserDto>
+
+    @PATCH("api/v1/admin/users/{id}/status")
+    suspend fun updateAdminUserStatus(
+        @Path("id") userId: String,
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body req: UpdateUserStatusAdminRequest
+    ): Response<AdminUserDto>
+
+    @GET("api/v1/admin/audit-logs")
+    suspend fun listAuditLogs(@Query("limit") limit: Int = 100): Response<List<AuditLogDto>>
+
+    @POST("api/v1/admin/ready-made/{id}/write-off")
+    suspend fun writeOffReadyMade(
+        @Path("id") abayaId: String,
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body req: WriteOffRequest
+    ): Response<Unit>
+}
