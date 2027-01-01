@@ -2,11 +2,13 @@ use axum::{
     Json, Router,
     extract::State,
     http::StatusCode,
-    routing::{get, patch, post},
+    routing::{get, patch, post, put},
 };
 use tower_http::{limit::RequestBodyLimitLayer, trace::TraceLayer};
 
-use crate::api::handlers::{auth, fabrics, orders, ready_made};
+use crate::api::handlers::{
+    admin_mgmt, auth, cashbox, debts, fabrics, orders, ready_made, reports,
+};
 use crate::state::AppState;
 
 async fn healthz(State(state): State<AppState>) -> (StatusCode, Json<serde_json::Value>) {
@@ -32,7 +34,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/v1/auth/refresh", post(auth::refresh))
         .route("/api/v1/auth/logout", post(auth::logout))
         .route("/api/v1/auth/me", get(auth::me))
-        // Fabrics (read for all auth; mutations admin-only)
+        // Fabrics
         .route("/api/v1/fabrics", get(fabrics::list_fabrics))
         .route("/api/v1/admin/fabrics", post(fabrics::create_fabric))
         .route("/api/v1/admin/fabrics/{id}", patch(fabrics::update_fabric))
@@ -84,6 +86,74 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/v1/admin/ready-made/{id}/write-off",
             post(ready_made::write_off_ready_made),
+        )
+        // Customer Debts (Credit / كريدي)
+        .route("/api/v1/debts", get(debts::list_debts))
+        .route("/api/v1/debts/{id}/payments", post(debts::repay_debt))
+        .route(
+            "/api/v1/admin/debts/{id}/write-off",
+            post(debts::write_off_debt),
+        )
+        // Expenses, Owner Equity, Tailors, Cashbox Reconciliation & Safe Reversals
+        .route(
+            "/api/v1/expenses",
+            get(cashbox::list_expenses).post(cashbox::create_expense),
+        )
+        .route("/api/v1/admin/owner-draws", post(cashbox::owner_draw))
+        .route(
+            "/api/v1/admin/owner-injections",
+            post(cashbox::owner_injection),
+        )
+        .route(
+            "/api/v1/admin/opening-balance",
+            post(cashbox::opening_balance),
+        )
+        .route(
+            "/api/v1/admin/tailors/balance",
+            get(cashbox::list_tailor_balances),
+        )
+        .route(
+            "/api/v1/admin/tailors/payouts",
+            post(cashbox::create_tailor_payout),
+        )
+        .route(
+            "/api/v1/admin/cashbox/reconciliations",
+            post(cashbox::create_reconciliation),
+        )
+        .route("/api/v1/admin/cashbox/ledger", get(cashbox::list_ledger))
+        .route(
+            "/api/v1/admin/ledger/{id}/reverse",
+            post(cashbox::reverse_ledger_entry),
+        )
+        // Admin Settings, Users, Audit Trail & Analytics Reports
+        .route("/api/v1/admin/settings", get(admin_mgmt::get_settings))
+        .route(
+            "/api/v1/admin/settings/tailoring-cut",
+            put(admin_mgmt::update_tailoring_cut_settings),
+        )
+        .route(
+            "/api/v1/admin/users",
+            get(admin_mgmt::list_users).post(admin_mgmt::create_user),
+        )
+        .route(
+            "/api/v1/admin/users/{id}/status",
+            patch(admin_mgmt::update_user_status),
+        )
+        .route(
+            "/api/v1/admin/users/{id}/reset-password",
+            post(admin_mgmt::reset_user_password),
+        )
+        .route(
+            "/api/v1/admin/audit-logs",
+            get(admin_mgmt::list_audit_logs),
+        )
+        .route(
+            "/api/v1/admin/reports/dashboard",
+            get(reports::dashboard_report),
+        )
+        .route(
+            "/api/v1/admin/reports/integrity",
+            get(reports::integrity_report),
         )
         // Hardening layers: 1 MiB body limit + structured tracing
         .layer(RequestBodyLimitLayer::new(1024 * 1024))

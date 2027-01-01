@@ -1,9 +1,13 @@
+pub mod admin_mgmt;
 pub mod cancellation;
+pub mod cashbox;
+pub mod debts;
 pub mod delivery;
 pub mod fabric_sales;
 pub mod fabrics;
 pub mod orders;
 pub mod ready_made;
+pub mod reports;
 
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;
