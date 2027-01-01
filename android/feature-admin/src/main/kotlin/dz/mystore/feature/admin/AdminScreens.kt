@@ -82,17 +82,33 @@ fun AdminRootScreen(
                     selected = activeTab == 1,
                     onClick = { activeTab = 1 },
                     icon = { Icon(Icons.Default.Inventory2, null) },
-                    label = { Text("القماش") }
+                    label = { Text("المخزون") }
                 )
                 NavigationBarItem(
                     selected = activeTab == 2,
                     onClick = { activeTab = 2 },
-                    icon = { Icon(Icons.Default.AccountBalance, null) },
-                    label = { Text("الصندوق") }
+                    icon = {
+                        BadgedBox(
+                            badge = {
+                                if (state.unallocatedWork.isNotEmpty()) {
+                                    Badge { Text("${state.unallocatedWork.size}") }
+                                }
+                            }
+                        ) {
+                            Icon(Icons.Default.ContentCut, null)
+                        }
+                    },
+                    label = { Text("الورشة") }
                 )
                 NavigationBarItem(
                     selected = activeTab == 3,
                     onClick = { activeTab = 3 },
+                    icon = { Icon(Icons.Default.AccountBalance, null) },
+                    label = { Text("الصندوق") }
+                )
+                NavigationBarItem(
+                    selected = activeTab == 4,
+                    onClick = { activeTab = 4 },
                     icon = { Icon(Icons.Default.ManageAccounts, null) },
                     label = { Text("الإدارة") }
                 )
@@ -130,19 +146,31 @@ fun AdminRootScreen(
                         fabrics = state.fabrics,
                         isSubmitting = state.isSubmitting,
                         onCreate = { viewModel.createFabric(it) },
+                        onCreateOpeningReadyMade = { viewModel.createOpeningReadyMade(it) },
                         onRestock = { id, r -> viewModel.restockFabric(id, r) },
                         onUpdateSalePrice = { id, p, reason -> viewModel.updateFabricSalePrice(id, p, reason) }
                     )
-                    2 -> AdminCashboxAndTailorsTab(
+                    2 -> AdminAtelierTab(
+                        state = state,
+                        onCreateTailor = { viewModel.createTailor(it) },
+                        onAllocateWork = { viewModel.allocateTailorWork(it) },
+                        onOpenStatement = { viewModel.loadTailorStatement(it) },
+                        onDismissStatement = { viewModel.clearTailorStatement() },
+                        onGiveAdvance = { tid, amt, note -> viewModel.giveTailorAdvance(tid, amt, note) },
+                        onAccrueSalary = { tid, m, ov, note -> viewModel.accrueMonthlySalary(tid, m, ov, note) },
+                        onSettleTailor = { tid, amt, note -> viewModel.payoutTailor(amt, note, tid) }
+                    )
+                    3 -> AdminCashboxAndTailorsTab(
                         cashboxBalance = state.dashboard?.cashboxBalanceDzd ?: 0L,
                         tailors = state.tailors,
                         isSubmitting = state.isSubmitting,
                         onReconcile = { c, n -> viewModel.reconcileCashbox(c, n) },
+                        onOpeningCashbox = { a, n -> viewModel.setOpeningCashbox(a, n) },
                         onOwnerDraw = { a, r -> viewModel.ownerDraw(a, r) },
                         onOwnerInject = { a, r -> viewModel.ownerInjection(a, r) },
                         onPayoutTailor = { a, n -> viewModel.payoutTailor(a, n) }
                     )
-                    3 -> AdminSettingsUsersAuditTab(
+                    4 -> AdminSettingsUsersAuditTab(
                         settings = state.settings,
                         users = state.users,
                         auditLogs = state.auditLogs,
@@ -367,16 +395,23 @@ private fun AdminFabricsTab(
     fabrics: List<AdminFabricDto>,
     isSubmitting: Boolean,
     onCreate: (CreateFabricAdminRequest) -> Unit,
+    onCreateOpeningReadyMade: (CreateOpeningReadyMadeRequest) -> Unit,
     onRestock: (String, RestockFabricAdminRequest) -> Unit,
     onUpdateSalePrice: (String, Long, String) -> Unit
 ) {
     var showCreate by remember { mutableStateOf(false) }
+    var showOpeningRm by remember { mutableStateOf(false) }
     var restockTarget by remember { mutableStateOf<AdminFabricDto?>(null) }
     var priceTarget by remember { mutableStateOf<AdminFabricDto?>(null) }
 
     Column(modifier = Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Button(onClick = { showCreate = true }, modifier = Modifier.fillMaxWidth().height(50.dp)) {
-            Text("+ إضافة نوع قماش جديد", fontWeight = FontWeight.Bold)
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { showCreate = true }, modifier = Modifier.weight(1f).height(50.dp)) {
+                Text("+ قماش جديد", fontWeight = FontWeight.Bold)
+            }
+            FilledTonalButton(onClick = { showOpeningRm = true }, modifier = Modifier.weight(1f).height(50.dp)) {
+                Text("+ جاهز افتتاحي", fontWeight = FontWeight.Bold)
+            }
         }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(fabrics, key = { it.id }) { fab ->
@@ -401,6 +436,50 @@ private fun AdminFabricsTab(
         }
     }
 
+    if (showOpeningRm) {
+        var title by remember { mutableStateOf("") }
+        var costStr by remember { mutableStateOf("") }
+        var qtyStr by remember { mutableStateOf("1") }
+        var sellStr by remember { mutableStateOf("") }
+        var sizeStr by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { showOpeningRm = false },
+            title = { Text("جرد أول يوم: عبايات جاهزة موجودة مسبقاً") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "لا يخصم قماشاً ولا يسجل ديناً على الخياطين — يُضاف مباشرة لمخزون الجاهز.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("اسم / موديل العباية *") })
+                    DzdAmountField(value = costStr, onValueChange = { costStr = it }, label = "التكلفة الحقيقية للقطعة (دج) *")
+                    OutlinedTextField(value = qtyStr, onValueChange = { qtyStr = it.filter(Char::isDigit) }, label = { Text("عدد القطع (الكمية) *") })
+                    DzdAmountField(value = sellStr, onValueChange = { sellStr = it }, label = "سعر البيع المقترح (اختياري)")
+                    OutlinedTextField(value = sizeStr, onValueChange = { sizeStr = it }, label = { Text("المقاس (اختياري)") })
+                }
+            },
+            confirmButton = {
+                val qty = qtyStr.toIntOrNull() ?: 0
+                Button(
+                    enabled = !isSubmitting && title.trim().length >= 2 && (costStr.toLongOrNull() ?: 0L) > 0L && qty in 1..200,
+                    onClick = {
+                        onCreateOpeningReadyMade(
+                            CreateOpeningReadyMadeRequest(
+                                title = title.trim(),
+                                unitCostDzd = costStr.toLong(),
+                                quantity = qty,
+                                sizeLabel = sizeStr.trim().ifBlank { null },
+                                suggestedSalePriceDzd = sellStr.toLongOrNull()?.takeIf { it > 0L }
+                            )
+                        )
+                        showOpeningRm = false
+                    }
+                ) { Text("حفظ الجرد") }
+            },
+            dismissButton = { TextButton(onClick = { showOpeningRm = false }) { Text("إلغاء") } }
+        )
+    }
+
     if (showCreate) {
         var name by remember { mutableStateOf("") }
         var buyStr by remember { mutableStateOf("") }
@@ -408,7 +487,7 @@ private fun AdminFabricsTab(
         var initMeters by remember { mutableStateOf("0") }
         AlertDialog(
             onDismissRequest = { showCreate = false },
-            title = { Text("إضافة قماش جديد") },
+            title = { Text("إضافة قماش جديد (جرد أول يوم)") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("اسم القماش *") })
@@ -486,6 +565,7 @@ private fun AdminCashboxAndTailorsTab(
     tailors: List<TailorBalanceDto>,
     isSubmitting: Boolean,
     onReconcile: (Long, String?) -> Unit,
+    onOpeningCashbox: (Long, String?) -> Unit,
     onOwnerDraw: (Long, String) -> Unit,
     onOwnerInject: (Long, String) -> Unit,
     onPayoutTailor: (Long, String?) -> Unit
@@ -495,11 +575,17 @@ private fun AdminCashboxAndTailorsTab(
     var drawAmt by remember { mutableStateOf("") }
     var drawReason by remember { mutableStateOf("") }
     var payoutAmt by remember { mutableStateOf("") }
+    var showOpeningCash by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        if (cashboxBalance == 0L) {
+            FilledTonalButton(onClick = { showOpeningCash = true }, modifier = Modifier.fillMaxWidth()) {
+                Text("إدخال رصيد الصندوق الافتتاحي (أول يوم تشغيل)")
+            }
+        }
         AdminGlassCard(modifier = Modifier.fillMaxWidth(), accentColor = MyStoreColors.CyanAccent) {
             Text("جرد الصندوق اليومي (لاكاس)", fontWeight = FontWeight.Bold, color = Color.White)
             Text("الرصيد الدفتري المتوقع: ${AlgerianMoneyFormatter.formatDzd(cashboxBalance)}", color = MyStoreColors.CyanAccent)
@@ -532,6 +618,30 @@ private fun AdminCashboxAndTailorsTab(
                     modifier = Modifier.weight(1f)
                 ) { Text("ضخ رأس مال") }
             }
+        }
+        if (showOpeningCash) {
+            var openAmt by remember { mutableStateOf("") }
+            var openNote by remember { mutableStateOf("رصيد افتتاحي للصندوق") }
+            AlertDialog(
+                onDismissRequest = { showOpeningCash = false },
+                title = { Text("رصيد الصندوق الافتتاحي") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DzdAmountField(value = openAmt, onValueChange = { openAmt = it }, label = "المبلغ الموجود حالياً في لاكاس (دج)")
+                        OutlinedTextField(value = openNote, onValueChange = { openNote = it }, label = { Text("ملاحظة") })
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        enabled = !isSubmitting && (openAmt.toLongOrNull() ?: 0L) > 0L,
+                        onClick = {
+                            onOpeningCashbox(openAmt.toLong(), openNote.trim())
+                            showOpeningCash = false
+                        }
+                    ) { Text("اعتماد") }
+                },
+                dismissButton = { TextButton(onClick = { showOpeningCash = false }) { Text("إلغاء") } }
+            )
         }
 
         AdminGlassCard(modifier = Modifier.fillMaxWidth(), accentColor = MyStoreColors.EmeraldGlow) {

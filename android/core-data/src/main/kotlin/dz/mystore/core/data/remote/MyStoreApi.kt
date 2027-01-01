@@ -127,6 +127,17 @@ interface MyStoreApi {
         @Body req: CreateExpenseRequest
     ): Response<ExpenseDto>
 
+    // Worker-Safe Tailors Selector & Cash Advances (Admin + Worker)
+    @GET("api/v1/tailors")
+    suspend fun listWorkerTailors(): Response<List<WorkerTailorDto>>
+
+    @POST("api/v1/tailors/{id}/advance")
+    suspend fun createTailorAdvance(
+        @Path("id") tailorId: String,
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body req: TailorAdvanceRequest
+    ): Response<TailorAdvanceDto>
+
     // Admin Endpoints (In-Memory Only in :feature-admin!)
     @GET("api/v1/admin/reports/dashboard")
     suspend fun getAdminDashboard(
@@ -158,6 +169,18 @@ interface MyStoreApi {
         @Body req: UpdateFabricAdminRequest
     ): Response<AdminFabricDto>
 
+    @POST("api/v1/admin/ready-made/opening")
+    suspend fun createOpeningReadyMade(
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body req: CreateOpeningReadyMadeRequest
+    ): Response<List<AdminReadyMadeDto>>
+
+    @POST("api/v1/admin/opening-balance")
+    suspend fun createOpeningBalance(
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body req: OpeningBalanceAdminRequest
+    ): Response<Unit>
+
     @GET("api/v1/admin/settings")
     suspend fun getShopSettings(): Response<ShopSettingsDto>
 
@@ -166,6 +189,37 @@ interface MyStoreApi {
         @Header("Idempotency-Key") idempotencyKey: String,
         @Body req: UpdateTailoringCutRequest
     ): Response<ShopSettingsDto>
+
+    @GET("api/v1/admin/tailors")
+    suspend fun listAdminTailors(): Response<List<AdminTailorSummaryDto>>
+
+    @POST("api/v1/admin/tailors")
+    suspend fun createAdminTailor(
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body req: CreateTailorAdminRequest
+    ): Response<AdminTailorSummaryDto>
+
+    @GET("api/v1/admin/tailors/unallocated-work")
+    suspend fun listUnallocatedTailorWork(): Response<List<UnallocatedTailorWorkDto>>
+
+    @POST("api/v1/admin/tailors/allocate")
+    suspend fun allocateTailorWork(
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body req: AllocateTailorWorkRequest
+    ): Response<TailorWorkAllocationDto>
+
+    @GET("api/v1/admin/tailors/{id}/statement")
+    suspend fun getTailorStatement(@Path("id") tailorId: String): Response<TailorStatementDto>
+
+    @POST("api/v1/admin/tailors/{id}/accrue-salary")
+    suspend fun accrueMonthlySalary(
+        @Path("id") tailorId: String,
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body req: AccrueMonthlySalaryRequest
+    ): Response<TailorMonthlySalaryDto>
+
+    @GET("api/v1/admin/atelier/summary")
+    suspend fun getAtelierSummary(): Response<AtelierSummaryDto>
 
     @GET("api/v1/admin/tailors/balance")
     suspend fun getTailorBalances(): Response<List<TailorBalanceDto>>

@@ -8,6 +8,7 @@ import dz.mystore.core.model.OrderStatus
 import dz.mystore.core.model.OrderType
 import dz.mystore.core.model.ReadyMadeStatus
 import dz.mystore.core.model.ReconciliationStatus
+import dz.mystore.core.model.TailorCompType
 import dz.mystore.core.model.TailoringShareMode
 import dz.mystore.core.model.UserRole
 import kotlinx.serialization.SerialName
@@ -119,9 +120,9 @@ data class WorkerReadyMadeDto(
     @SerialName("size_label") val sizeLabel: String? = null,
     val color: String? = null,
     val status: ReadyMadeStatus,
-    @SerialName("fabric_id") val fabricId: String,
+    @SerialName("fabric_id") val fabricId: String? = null,
     @SerialName("fabric_name") val fabricName: String,
-    @SerialName("fabric_length_cm") val fabricLengthCm: Int,
+    @SerialName("fabric_length_cm") val fabricLengthCm: Int? = null,
     @SerialName("suggested_sale_price_dzd") val suggestedSalePriceDzd: Long? = null
 )
 
@@ -132,6 +133,33 @@ data class WorkerReadyMadeSaleDto(
     @SerialName("agreed_sale_price_dzd") val agreedSalePriceDzd: Long,
     @SerialName("cash_paid_dzd") val cashPaidDzd: Long,
     @SerialName("debt_created_dzd") val debtCreatedDzd: Long
+)
+
+/**
+ * Worker-safe Tailor selector for giving cash advances:
+ * STRUCTURALLY strips monthly salary, payable balance, advances total, and atelier margins!
+ */
+@Serializable
+data class WorkerTailorDto(
+    val id: String,
+    @SerialName("full_name") val fullName: String
+)
+
+@Serializable
+data class TailorAdvanceRequest(
+    @SerialName("amount_dzd") val amountDzd: Long,
+    val notes: String? = null
+)
+
+@Serializable
+data class TailorAdvanceDto(
+    val id: String,
+    @SerialName("tailor_id") val tailorId: String,
+    @SerialName("tailor_name") val tailorName: String,
+    @SerialName("amount_dzd") val amountDzd: Long,
+    val notes: String? = null,
+    @SerialName("given_by_name") val givenByName: String,
+    @SerialName("created_at") val createdAt: String
 )
 
 @Serializable
@@ -392,6 +420,7 @@ data class ShopSettingsDto(
     @SerialName("tailoring_only_share_bps") val tailoringOnlyShareBps: Int,
     @SerialName("max_worker_concession_bps") val maxWorkerConcessionBps: Int? = null,
     @SerialName("max_worker_expense_dzd") val maxWorkerExpenseDzd: Long? = null,
+    @SerialName("max_worker_tailor_advance_dzd") val maxWorkerTailorAdvanceDzd: Long? = null,
     @SerialName("allow_credit_on_fabric_sale") val allowCreditOnFabricSale: Boolean,
     @SerialName("allow_credit_on_ready_made") val allowCreditOnReadyMade: Boolean
 )
@@ -402,7 +431,8 @@ data class UpdateTailoringCutRequest(
     @SerialName("fixed_dzd") val fixedDzd: Long? = null,
     @SerialName("percentage_bps") val percentageBps: Int? = null,
     @SerialName("max_worker_concession_bps") val maxWorkerConcessionBps: Int? = null,
-    @SerialName("max_worker_expense_dzd") val maxWorkerExpenseDzd: Long? = null
+    @SerialName("max_worker_expense_dzd") val maxWorkerExpenseDzd: Long? = null,
+    @SerialName("max_worker_tailor_advance_dzd") val maxWorkerTailorAdvanceDzd: Long? = null
 )
 
 @Serializable
@@ -417,6 +447,7 @@ data class TailorBalanceDto(
 @Serializable
 data class TailorPayoutAdminRequest(
     @SerialName("amount_dzd") val amountDzd: Long,
+    @SerialName("tailor_id") val tailorId: String? = null,
     val notes: String? = null
 )
 
@@ -424,6 +455,165 @@ data class TailorPayoutAdminRequest(
 data class OwnerEquityAdminRequest(
     @SerialName("amount_dzd") val amountDzd: Long,
     val reason: String
+)
+
+@Serializable
+data class OpeningBalanceAdminRequest(
+    @SerialName("opening_cash_dzd") val openingCashDzd: Long,
+    val note: String? = null
+)
+
+@Serializable
+data class CreateOpeningReadyMadeRequest(
+    val title: String,
+    @SerialName("unit_cost_dzd") val unitCostDzd: Long,
+    val quantity: Int = 1,
+    @SerialName("fabric_label") val fabricLabel: String? = null,
+    @SerialName("size_label") val sizeLabel: String? = null,
+    val color: String? = null,
+    @SerialName("suggested_sale_price_dzd") val suggestedSalePriceDzd: Long? = null
+)
+
+@Serializable
+data class AdminReadyMadeDto(
+    val id: String,
+    val title: String,
+    @SerialName("size_label") val sizeLabel: String? = null,
+    val color: String? = null,
+    val status: ReadyMadeStatus,
+    @SerialName("is_opening_stock") val isOpeningStock: Boolean = false,
+    @SerialName("unit_cost_dzd") val unitCostDzd: Long,
+    @SerialName("suggested_sale_price_dzd") val suggestedSalePriceDzd: Long? = null
+)
+
+@Serializable
+data class CreateTailorAdminRequest(
+    @SerialName("full_name") val fullName: String,
+    val phone: String? = null,
+    @SerialName("compensation_type") val compensationType: TailorCompType,
+    @SerialName("monthly_salary_dzd") val monthlySalaryDzd: Long? = null
+)
+
+@Serializable
+data class AdminTailorSummaryDto(
+    @SerialName("tailor_id") val tailorId: String,
+    @SerialName("full_name") val fullName: String,
+    val phone: String? = null,
+    @SerialName("compensation_type") val compensationType: TailorCompType,
+    @SerialName("monthly_salary_dzd") val monthlySalaryDzd: Long? = null,
+    @SerialName("is_default_pool") val isDefaultPool: Boolean = false,
+    @SerialName("is_active") val isActive: Boolean = true,
+    @SerialName("total_accrued_dzd") val totalAccruedDzd: Long = 0,
+    @SerialName("total_paid_or_reversed_dzd") val totalPaidOrReversedDzd: Long = 0,
+    @SerialName("net_balance_dzd") val netBalanceDzd: Long = 0,
+    @SerialName("current_payable_dzd") val currentPayableDzd: Long = 0,
+    @SerialName("current_advance_dzd") val currentAdvanceDzd: Long = 0,
+    @SerialName("pieces_worked_count") val piecesWorkedCount: Long = 0,
+    @SerialName("total_productivity_dzd") val totalProductivityDzd: Long = 0
+)
+
+@Serializable
+data class UnallocatedTailorWorkDto(
+    @SerialName("source_type") val sourceType: String,
+    @SerialName("source_id") val sourceId: String,
+    val title: String,
+    @SerialName("order_number") val orderNumber: Long? = null,
+    @SerialName("order_type") val orderType: OrderType? = null,
+    @SerialName("customer_name") val customerName: String? = null,
+    @SerialName("status_label") val statusLabel: String,
+    @SerialName("pool_amount_dzd") val poolAmountDzd: Long,
+    @SerialName("created_at") val createdAt: String
+)
+
+@Serializable
+data class AllocateWorkLineInput(
+    @SerialName("tailor_id") val tailorId: String,
+    @SerialName("payable_amount_dzd") val payableAmountDzd: Long = 0,
+    @SerialName("productivity_value_dzd") val productivityValueDzd: Long? = null,
+    @SerialName("role_note") val roleNote: String? = null
+)
+
+@Serializable
+data class AllocateTailorWorkRequest(
+    @SerialName("source_type") val sourceType: String,
+    @SerialName("source_id") val sourceId: String,
+    val lines: List<AllocateWorkLineInput>,
+    val notes: String? = null
+)
+
+@Serializable
+data class TailorWorkAllocationDto(
+    val id: String,
+    @SerialName("source_type") val sourceType: String,
+    @SerialName("source_id") val sourceId: String,
+    @SerialName("pool_amount_dzd") val poolAmountDzd: Long,
+    @SerialName("piece_rate_total_dzd") val pieceRateTotalDzd: Long,
+    @SerialName("atelier_retained_dzd") val atelierRetainedDzd: Long
+)
+
+@Serializable
+data class AccrueMonthlySalaryRequest(
+    @SerialName("salary_month") val salaryMonth: String,
+    @SerialName("gross_salary_dzd") val grossSalaryDzd: Long? = null,
+    val notes: String? = null
+)
+
+@Serializable
+data class TailorMonthlySalaryDto(
+    val id: String,
+    @SerialName("tailor_id") val tailorId: String,
+    @SerialName("salary_month") val salaryMonth: String,
+    @SerialName("gross_salary_dzd") val grossSalaryDzd: Long,
+    @SerialName("advances_offset_dzd") val advancesOffsetDzd: Long,
+    @SerialName("net_payable_added_dzd") val netPayableAddedDzd: Long,
+    @SerialName("new_net_balance_dzd") val newNetBalanceDzd: Long,
+    val notes: String? = null,
+    @SerialName("created_at") val createdAt: String
+)
+
+@Serializable
+data class TailorWorkLineHistoryDto(
+    @SerialName("allocation_id") val allocationId: String,
+    @SerialName("source_type") val sourceType: String,
+    @SerialName("source_id") val sourceId: String,
+    val title: String,
+    @SerialName("pool_amount_dzd") val poolAmountDzd: Long,
+    @SerialName("payable_amount_dzd") val payableAmountDzd: Long,
+    @SerialName("productivity_value_dzd") val productivityValueDzd: Long,
+    @SerialName("atelier_retained_dzd") val atelierRetainedDzd: Long,
+    @SerialName("role_note") val roleNote: String? = null,
+    @SerialName("created_at") val createdAt: String
+)
+
+@Serializable
+data class TailorPayoutHistoryDto(
+    val id: String,
+    @SerialName("payout_kind") val payoutKind: String,
+    @SerialName("amount_dzd") val amountDzd: Long,
+    val notes: String? = null,
+    @SerialName("paid_by_name") val paidByName: String,
+    @SerialName("created_at") val createdAt: String
+)
+
+@Serializable
+data class TailorStatementDto(
+    val tailor: AdminTailorSummaryDto,
+    @SerialName("work_lines") val workLines: List<TailorWorkLineHistoryDto> = emptyList(),
+    @SerialName("payouts_and_advances") val payoutsAndAdvances: List<TailorPayoutHistoryDto> = emptyList(),
+    @SerialName("monthly_salaries") val monthlySalaries: List<TailorMonthlySalaryDto> = emptyList()
+)
+
+@Serializable
+data class AtelierSummaryDto(
+    @SerialName("unallocated_pool_dzd") val unallocatedPoolDzd: Long,
+    @SerialName("unallocated_items_count") val unallocatedItemsCount: Long,
+    @SerialName("total_allocated_pool_dzd") val totalAllocatedPoolDzd: Long,
+    @SerialName("total_piece_rate_allocated_dzd") val totalPieceRateAllocatedDzd: Long,
+    @SerialName("total_atelier_retained_dzd") val totalAtelierRetainedDzd: Long,
+    @SerialName("total_monthly_salaries_dzd") val totalMonthlySalariesDzd: Long,
+    @SerialName("atelier_net_profit_dzd") val atelierNetProfitDzd: Long,
+    @SerialName("named_tailors_payable_dzd") val namedTailorsPayableDzd: Long,
+    @SerialName("total_tailor_advances_dzd") val totalTailorAdvancesDzd: Long
 )
 
 @Serializable

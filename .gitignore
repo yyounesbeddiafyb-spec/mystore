@@ -8,6 +8,7 @@
 .env.*
 !.env.example
 deploy/secrets/
+backend/keys/
 *.pem
 *.key
 *.age

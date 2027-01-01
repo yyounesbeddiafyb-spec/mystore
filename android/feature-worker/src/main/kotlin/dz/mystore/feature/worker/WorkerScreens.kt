@@ -147,6 +147,16 @@ fun WorkerRootScreen(
                     onCreate = { req -> viewModel.createExpense(req) {} }
                 )
             }
+            composable("tailor_advance") {
+                WorkerTailorAdvanceScreen(
+                    tailors = uiState.tailors,
+                    isSubmitting = uiState.isSubmitting,
+                    onBack = { navController.popBackStack() },
+                    onSubmit = { tid, amt, note ->
+                        viewModel.giveTailorAdvance(tid, amt, note) { navController.popBackStack() }
+                    }
+                )
+            }
         }
     }
 }
@@ -169,7 +179,8 @@ private fun WorkerHomeScreen(
             QuickAction("orders", "الطلبات والتسليم", Icons.Default.LocalShipping),
             QuickAction("ready_made", "العبايات الجاهزة", Icons.Default.Checkroom),
             QuickAction("debts", "الديون (الكريدي)", Icons.Default.AccountBalanceWallet),
-            QuickAction("expenses", "مصروف يومي", Icons.AutoMirrored.Filled.ReceiptLong)
+            QuickAction("expenses", "مصروف يومي", Icons.AutoMirrored.Filled.ReceiptLong),
+            QuickAction("tailor_advance", "سلفة لخياط", Icons.Default.Payments)
         )
     }
 
@@ -648,7 +659,8 @@ private fun ReadyMadeWorkerScreen(
                     Row(modifier = Modifier.padding(14.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(ab.title, fontWeight = FontWeight.Bold)
-                            Text("${ab.fabricName} (${formatCmAsMeters(ab.fabricLengthCm.toLong())}) — ${ab.status.name}")
+                            val lenText = ab.fabricLengthCm?.let { " (${formatCmAsMeters(it.toLong())})" }.orEmpty()
+                            Text("${ab.fabricName}$lenText — ${ab.status.name}")
                         }
                         when (ab.status) {
                             ReadyMadeStatus.IN_STOCK -> Button(onClick = { sellTarget = ab }) { Text("بيع") }
@@ -847,6 +859,88 @@ private fun WorkerExpensesScreen(
                         supportingContent = { Text("${e.category.labelAr} — ${e.expenseDate}") },
                         trailingContent = { Text(AlgerianMoneyFormatter.formatDzd(e.amountDzd), fontWeight = FontWeight.Bold) }
                     )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun WorkerTailorAdvanceScreen(
+    tailors: List<WorkerTailorDto>,
+    isSubmitting: Boolean,
+    onBack: () -> Unit,
+    onSubmit: (String, Long, String?) -> Unit
+) {
+    var selectedTailorId by remember(tailors) { mutableStateOf(tailors.firstOrNull()?.id.orEmpty()) }
+    var amountStr by remember { mutableStateOf("") }
+    var notes by remember { mutableStateOf("") }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("تسبيق / سلفة لخياط") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "رجوع")
+                    }
+                }
+            )
+        }
+    ) { pad ->
+        Column(
+            modifier = Modifier
+                .padding(pad)
+                .padding(16.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            if (tailors.isEmpty()) {
+                ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        "لم يتم تسجيل خياطين بعد من طرف المدير.",
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
+            } else {
+                Text("اختر الخياط:", fontWeight = FontWeight.Bold)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    tailors.chunked(2).forEach { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            pair.forEach { t ->
+                                FilterChip(
+                                    selected = selectedTailorId == t.id,
+                                    onClick = { selectedTailorId = t.id },
+                                    label = { Text(t.fullName, maxLines = 1) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+
+                DzdAmountField(
+                    value = amountStr,
+                    onValueChange = { amountStr = it },
+                    label = "مبلغ السلفة من الصندوق (دج) *"
+                )
+                OutlinedTextField(
+                    value = notes,
+                    onValueChange = { notes = it },
+                    label = { Text("ملاحظة (اختياري — مثلاً: مواصلات / سلفة أسبوع)") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Button(
+                    enabled = !isSubmitting && selectedTailorId.isNotBlank() && (amountStr.toLongOrNull() ?: 0L) > 0L,
+                    onClick = { onSubmit(selectedTailorId, amountStr.toLong(), notes.trim().ifBlank { null }) },
+                    modifier = Modifier.fillMaxWidth().height(54.dp)
+                ) {
+                    Text(if (isSubmitting) "جارٍ الحفظ..." else "تأكيد صرف السلفة من الصندوق")
                 }
             }
         }

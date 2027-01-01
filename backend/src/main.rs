@@ -48,8 +48,13 @@ enum Command {
         #[arg(long, default_value = "127.0.0.1:8080")]
         addr: String,
     },
-    /// Generate a fresh Ed25519 PKCS#8 PEM keypair for JWT signing
+    /// Generate a fresh Ed25519 PKCS#8 PEM keypair for JWT signing (stdout)
     GenerateJwtKeys,
+    /// Write a fresh Ed25519 PKCS#8 PEM keypair directly to `<dir>/jwt_private.pem` & `jwt_public.pem`
+    WriteJwtKeys {
+        #[arg(long, default_value = "./keys")]
+        dir: String,
+    },
 }
 
 #[tokio::main]
@@ -66,6 +71,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let (priv_pem, pub_pem) = JwtService::generate_keypair_pem()?;
             println!("=== PRIVATE KEY (Store ONLY in Docker Secret / 0400 file) ===\n{priv_pem}");
             println!("=== PUBLIC KEY ===\n{pub_pem}");
+        }
+        Command::WriteJwtKeys { dir } => {
+            let dir_path = std::path::Path::new(&dir);
+            std::fs::create_dir_all(dir_path)?;
+            let priv_path = dir_path.join("jwt_private.pem");
+            let pub_path = dir_path.join("jwt_public.pem");
+            if priv_path.exists() && pub_path.exists() {
+                println!("JWT keys already exist in {} (skipped).", dir_path.display());
+            } else {
+                let (priv_pem, pub_pem) = JwtService::generate_keypair_pem()?;
+                std::fs::write(&priv_path, priv_pem)?;
+                std::fs::write(&pub_path, pub_pem)?;
+                println!("Generated JWT keys in {}", dir_path.display());
+            }
         }
         Command::Healthcheck { addr } => {
             use tokio::io::{AsyncReadExt, AsyncWriteExt};

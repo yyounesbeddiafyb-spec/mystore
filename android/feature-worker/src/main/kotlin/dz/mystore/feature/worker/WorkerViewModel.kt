@@ -20,6 +20,7 @@ data class WorkerUiState(
     val readyMade: List<WorkerReadyMadeDto> = emptyList(),
     val debts: List<CustomerDebtDto> = emptyList(),
     val expenses: List<ExpenseDto> = emptyList(),
+    val tailors: List<WorkerTailorDto> = emptyList(),
     val bannerMessage: String? = null,
     val isErrorBanner: Boolean = false,
     /** Preserves exact Idempotency-Key + retry action when 4G drops mid-submission! */
@@ -106,6 +107,10 @@ class WorkerViewModel(
             }
             when (val e = client.executeRead { it.listExpenses() }) {
                 is ApiResult.Success -> _state.update { it.copy(expenses = e.data) }
+                else -> {}
+            }
+            when (val t = client.executeRead { it.listWorkerTailors() }) {
+                is ApiResult.Success -> _state.update { it.copy(tailors = t.data) }
                 else -> {}
             }
             _state.update { it.copy(isLoading = false) }
@@ -284,6 +289,20 @@ class WorkerViewModel(
                 payload = req
             ) { api, key -> api.createExpense(key, req) }
             handleMutationOutcome(res, "تم تسجيل المصروف بنجاح", onSuccess)
+        }
+    }
+
+    fun giveTailorAdvance(tailorId: String, amountDzd: Long, notes: String?, onSuccess: () -> Unit) {
+        if (_state.value.isSubmitting) return
+        val req = TailorAdvanceRequest(amountDzd = amountDzd, notes = notes?.takeIf { it.isNotBlank() })
+        viewModelScope.launch {
+            _state.update { it.copy(isSubmitting = true, bannerMessage = null) }
+            val res = client.executeIdempotentMutation(
+                method = "POST",
+                endpoint = "/api/v1/tailors/$tailorId/advance",
+                payload = req
+            ) { api, key -> api.createTailorAdvance(tailorId, key, req) }
+            handleMutationOutcome(res, "تم تسجيل السلفة للخياط وخصمها من الصندوق", onSuccess)
         }
     }
 

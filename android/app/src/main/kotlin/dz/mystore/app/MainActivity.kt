@@ -133,13 +133,24 @@ private fun LoginScreen(
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            androidx.compose.foundation.Image(
+                painter = androidx.compose.ui.res.painterResource(id = R.drawable.ic_elfakher_logo),
+                contentDescription = "شعار الفاخر",
+                modifier = Modifier.size(124.dp)
+            )
+            Spacer(Modifier.height(12.dp))
             Text(
-                text = "نظام إدارة محل الأقمشة والعبايات",
-                style = MaterialTheme.typography.headlineSmall,
+                text = "الفاخر",
+                style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.ExtraBold,
                 color = MaterialTheme.colorScheme.primary
             )
-            Spacer(Modifier.height(24.dp))
+            Text(
+                text = "إدارة الأقمشة والعبايات وورشة الخياطة",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(20.dp))
 
             if (!errorMsg.isNullOrBlank()) {
                 Surface(color = MyStoreColors.DangerRed.copy(alpha = 0.12f), shape = MaterialTheme.shapes.medium) {
@@ -155,7 +166,7 @@ private fun LoginScreen(
             OutlinedTextField(
                 value = serverUrl,
                 onValueChange = { serverUrl = it },
-                label = { Text("عنوان الخادم (VPS HTTPS URL)") },
+                label = { Text("رابط السيرفر (مثلاً: http://192.168.1.10:8080)") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )

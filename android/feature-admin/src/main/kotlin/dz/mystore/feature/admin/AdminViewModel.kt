@@ -24,6 +24,10 @@ data class AdminUiState(
     val dashboard: AdminDashboardReportDto? = null,
     val fabrics: List<AdminFabricDto> = emptyList(),
     val tailors: List<TailorBalanceDto> = emptyList(),
+    val adminTailors: List<AdminTailorSummaryDto> = emptyList(),
+    val unallocatedWork: List<UnallocatedTailorWorkDto> = emptyList(),
+    val atelierSummary: AtelierSummaryDto? = null,
+    val selectedTailorStatement: TailorStatementDto? = null,
     val settings: ShopSettingsDto? = null,
     val users: List<AdminUserDto> = emptyList(),
     val auditLogs: List<AuditLogDto> = emptyList(),
@@ -41,6 +45,8 @@ class AdminViewModel(private val client: MyStoreClient) : ViewModel() {
     }
 
     fun clearBanner() = _state.update { it.copy(bannerMessage = null) }
+
+    fun clearTailorStatement() = _state.update { it.copy(selectedTailorStatement = null) }
 
     fun selectPeriod(period: String, from: String? = null, to: String? = null) {
         _state.update {
@@ -83,6 +89,18 @@ class AdminViewModel(private val client: MyStoreClient) : ViewModel() {
                 is ApiResult.Success -> _state.update { it.copy(tailors = t.data) }
                 else -> {}
             }
+            when (val at = client.executeRead { it.listAdminTailors() }) {
+                is ApiResult.Success -> _state.update { it.copy(adminTailors = at.data) }
+                else -> {}
+            }
+            when (val uw = client.executeRead { it.listUnallocatedTailorWork() }) {
+                is ApiResult.Success -> _state.update { it.copy(unallocatedWork = uw.data) }
+                else -> {}
+            }
+            when (val asu = client.executeRead { it.getAtelierSummary() }) {
+                is ApiResult.Success -> _state.update { it.copy(atelierSummary = asu.data) }
+                else -> {}
+            }
             when (val st = client.executeRead { it.getShopSettings() }) {
                 is ApiResult.Success -> _state.update { it.copy(settings = st.data) }
                 else -> {}
@@ -94,6 +112,70 @@ class AdminViewModel(private val client: MyStoreClient) : ViewModel() {
             when (val a = client.executeRead { it.listAuditLogs(100) }) {
                 is ApiResult.Success -> _state.update { it.copy(auditLogs = a.data) }
                 else -> {}
+            }
+            val openTailorId = _state.value.selectedTailorStatement?.tailor?.tailorId
+            if (openTailorId != null) {
+                loadTailorStatement(openTailorId)
+            }
+        }
+    }
+
+    fun loadTailorStatement(tailorId: String) {
+        viewModelScope.launch {
+            when (val res = client.executeRead { it.getTailorStatement(tailorId) }) {
+                is ApiResult.Success -> _state.update { it.copy(selectedTailorStatement = res.data) }
+                is ApiResult.Error -> _state.update { it.copy(bannerMessage = res.message, isError = true) }
+                is ApiResult.NetworkRetryable -> _state.update { it.copy(bannerMessage = res.message, isError = true) }
+            }
+        }
+    }
+
+    fun createTailor(req: CreateTailorAdminRequest) = runMutation("تمت إضافة الخياط بنجاح") {
+        client.executeIdempotentMutation("POST", "/api/v1/admin/tailors", req) { api, key ->
+            api.createAdminTailor(key, req)
+        }
+    }
+
+    fun allocateTailorWork(req: AllocateTailorWorkRequest) = runMutation("تم توزيع العمل وتحويل الباقي لكاس لاتولي") {
+        client.executeIdempotentMutation("POST", "/api/v1/admin/tailors/allocate", req) { api, key ->
+            api.allocateTailorWork(key, req)
+        }
+    }
+
+    fun giveTailorAdvance(tailorId: String, amountDzd: Long, notes: String?) {
+        val req = TailorAdvanceRequest(amountDzd = amountDzd, notes = notes?.takeIf { it.isNotBlank() })
+        runMutation("تم تسجيل السلفة للخياط وخصمها من الصندوق") {
+            client.executeIdempotentMutation("POST", "/api/v1/tailors/$tailorId/advance", req) { api, key ->
+                api.createTailorAdvance(tailorId, key, req)
+            }
+        }
+    }
+
+    fun accrueMonthlySalary(tailorId: String, salaryMonth: String, grossOverride: Long?, notes: String?) {
+        val req = AccrueMonthlySalaryRequest(
+            salaryMonth = salaryMonth.trim(),
+            grossSalaryDzd = grossOverride,
+            notes = notes?.takeIf { it.isNotBlank() }
+        )
+        runMutation("تم اعتماد الراتب الشهري وخصم السلفيات تلقائياً") {
+            client.executeIdempotentMutation("POST", "/api/v1/admin/tailors/$tailorId/accrue-salary", req) { api, key ->
+                api.accrueMonthlySalary(tailorId, key, req)
+            }
+        }
+    }
+
+    fun createOpeningReadyMade(req: CreateOpeningReadyMadeRequest) =
+        runMutation("تمت إضافة العبايات الجاهزة الافتتاحية للمخزون") {
+            client.executeIdempotentMutation("POST", "/api/v1/admin/ready-made/opening", req) { api, key ->
+                api.createOpeningReadyMade(key, req)
+            }
+        }
+
+    fun setOpeningCashbox(openingCashDzd: Long, note: String?) {
+        val req = OpeningBalanceAdminRequest(openingCashDzd, note?.takeIf { it.isNotBlank() })
+        runMutation("تم تسجيل الرصيد الافتتاحي للصندوق بنجاح") {
+            client.executeIdempotentMutation("POST", "/api/v1/admin/opening-balance", req) { api, key ->
+                api.createOpeningBalance(key, req)
             }
         }
     }
@@ -146,8 +228,8 @@ class AdminViewModel(private val client: MyStoreClient) : ViewModel() {
         }
     }
 
-    fun payoutTailor(amountDzd: Long, notes: String?) {
-        val req = TailorPayoutAdminRequest(amountDzd, notes?.takeIf { it.isNotBlank() })
+    fun payoutTailor(amountDzd: Long, notes: String?, tailorId: String? = null) {
+        val req = TailorPayoutAdminRequest(amountDzd = amountDzd, tailorId = tailorId, notes = notes?.takeIf { it.isNotBlank() })
         runMutation("تم صرف مستحقات الخياطة بنجاح") {
             client.executeIdempotentMutation("POST", "/api/v1/admin/tailors/payouts", req) { api, key ->
                 api.createTailorPayout(key, req)
@@ -155,13 +237,21 @@ class AdminViewModel(private val client: MyStoreClient) : ViewModel() {
         }
     }
 
-    fun updateTailoringCut(mode: TailoringShareMode, fixedDzd: Long?, bps: Int?, maxConcessionBps: Int?, maxExpenseDzd: Long?) {
+    fun updateTailoringCut(
+        mode: TailoringShareMode,
+        fixedDzd: Long?,
+        bps: Int?,
+        maxConcessionBps: Int?,
+        maxExpenseDzd: Long?,
+        maxTailorAdvanceDzd: Long? = null
+    ) {
         val req = UpdateTailoringCutRequest(
             mode = mode,
             fixedDzd = fixedDzd,
             percentageBps = bps,
             maxWorkerConcessionBps = maxConcessionBps,
-            maxWorkerExpenseDzd = maxExpenseDzd
+            maxWorkerExpenseDzd = maxExpenseDzd,
+            maxWorkerTailorAdvanceDzd = maxTailorAdvanceDzd
         )
         runMutation("تم تحديث إعدادات حصة المحل للطلبات القادمة") {
             client.executeIdempotentMutation("PUT", "/api/v1/admin/settings/tailoring-cut", req) { api, key ->

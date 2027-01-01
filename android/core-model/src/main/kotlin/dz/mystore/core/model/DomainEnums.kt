@@ -79,3 +79,10 @@ enum class ReconciliationStatus {
     @SerialName("SHORTAGE") SHORTAGE,
     @SerialName("OVERAGE") OVERAGE
 }
+
+@Serializable
+enum class TailorCompType(val labelAr: String) {
+    @SerialName("UNIFIED_POOL") UNIFIED_POOL("المجمع الافتراضي"),
+    @SerialName("PIECE_RATE") PIECE_RATE("بالقطعة"),
+    @SerialName("MONTHLY_SALARY") MONTHLY_SALARY("شهري")
+}
