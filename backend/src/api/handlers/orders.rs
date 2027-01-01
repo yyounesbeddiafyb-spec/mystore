@@ -224,7 +224,8 @@ pub async fn update_order_status(
         IdempotentGate::Proceed(g) => g,
     };
 
-    let res = orders::update_order_status_tx(gate.tx(), user.user_id, order_id, &req).await?;
+    let res =
+        orders::update_order_status_tx(gate.tx(), user.user_id, idem_key, order_id, &req).await?;
     let (id, val) = serialize_order_for_role(res, user.is_admin())?;
     gate.commit(StatusCode::OK, Some(id), val).await
 }

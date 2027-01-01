@@ -13,6 +13,7 @@ use crate::db::{
     locking::{lock_cashbox_advisory, lock_tailors_asc},
 };
 use crate::domain::{
+    pricing::split_tailor_increase,
     roles::{
         DebtStatus, ExpenseCategory, JournalEventType, ReconciliationStatus, TailorCompType,
         TailorLedgerType, UserRole,
@@ -818,6 +819,7 @@ pub async fn reverse_journal_entry_tx(
         | JournalEventType::CashboxShortage
         | JournalEventType::CashboxOverage
         | JournalEventType::TailorPayout
+        | JournalEventType::TailorAdvance
         | JournalEventType::DebtRepayment => {}
         _ => {
             return Err(AppError::Unprocessable {
@@ -881,8 +883,8 @@ pub async fn reverse_journal_entry_tx(
         debt_to_restore = Some((debt_id, repaid_amt));
     }
 
-    let mut tailor_reversal_info: Option<(Uuid, Uuid, i64)> = None;
-    if orig_event == JournalEventType::TailorPayout {
+    let mut tailor_reversal_info: Option<(Uuid, Uuid, i64, i64, i64)> = None;
+    if orig_event == JournalEventType::TailorPayout || orig_event == JournalEventType::TailorAdvance {
         let (tle_id, tailor_id, amt): (Uuid, Uuid, i64) = sqlx::query_as(
             "SELECT id, tailor_id, amount_dzd FROM tailor_ledger_entries WHERE journal_entry_id = $1 LIMIT 1",
         )
@@ -891,7 +893,16 @@ pub async fn reverse_journal_entry_tx(
         .await
         .map_err(AppError::from_db_err)?;
         lock_tailors_asc(tx, &[tailor_id]).await?;
-        tailor_reversal_info = Some((tle_id, tailor_id, -amt)); // negate negative payout -> positive credit back
+        let current_net: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(SUM(amount_dzd), 0)::BIGINT FROM tailor_ledger_entries WHERE tailor_id = $1",
+        )
+        .bind(tailor_id)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(AppError::from_db_err)?;
+        let restore_amt = -amt;
+        let (cr_1150, cr_2200) = split_tailor_increase(current_net, restore_amt);
+        tailor_reversal_info = Some((tle_id, tailor_id, restore_amt, cr_1150, cr_2200));
     }
 
     // If reversing will credit Cashbox (1010) (i.e. original debited 1010), lock Cashbox advisory LAST
@@ -912,18 +923,26 @@ pub async fn reverse_journal_entry_tx(
     )
     .reversal_of(original_entry_id);
 
-    for l in &lines {
-        if l.debit_dzd > 0 {
-            jb = jb.credit(l.account_code, l.debit_dzd, Some(clean_reason));
-        }
-        if l.credit_dzd > 0 {
-            jb = jb.debit(l.account_code, l.credit_dzd, Some(clean_reason));
+    if let Some((_, _, restore_amt, cr_1150, cr_2200)) = tailor_reversal_info {
+        // Reversing a TailorPayout or TailorAdvance puts cash back into 1010 and splits across 1150/2200
+        jb = jb
+            .debit(coa::CASHBOX, restore_amt, Some(clean_reason))
+            .credit(coa::TAILOR_ADVANCES, cr_1150, Some(clean_reason))
+            .credit(coa::TAILOR_PAYABLE, cr_2200, Some(clean_reason));
+    } else {
+        for l in &lines {
+            if l.debit_dzd > 0 {
+                jb = jb.credit(l.account_code, l.debit_dzd, Some(clean_reason));
+            }
+            if l.credit_dzd > 0 {
+                jb = jb.debit(l.account_code, l.credit_dzd, Some(clean_reason));
+            }
         }
     }
 
     let reversal_entry_id = jb.post(tx).await?;
 
-    if let Some((tle_id, tailor_id, restore_amt)) = tailor_reversal_info {
+    if let Some((tle_id, tailor_id, restore_amt, _, _)) = tailor_reversal_info {
         sqlx::query(
             r#"
             INSERT INTO tailor_ledger_entries (

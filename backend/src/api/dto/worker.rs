@@ -80,9 +80,9 @@ pub struct WorkerReadyMadeDto {
     pub size_label: Option<String>,
     pub color: Option<String>,
     pub status: ReadyMadeStatus,
-    pub fabric_id: Uuid,
+    pub fabric_id: Option<Uuid>,
     pub fabric_name: String,
-    pub fabric_length_cm: i32,
+    pub fabric_length_cm: Option<i32>,
     pub suggested_sale_price_dzd: Option<i64>,
     pub created_at: DateTime<Utc>,
 }
@@ -97,4 +97,12 @@ pub struct WorkerReadyMadeSaleDto {
     pub cash_paid_dzd: i64,
     pub debt_created_dzd: i64,
     pub created_at: DateTime<Utc>,
+}
+
+/// Worker-safe Tailor selector for giving cash advances:
+/// STRUCTURALLY strips salary, payable balance, advances total, and atelier margins.
+#[derive(Debug, Serialize)]
+pub struct WorkerTailorDto {
+    pub id: Uuid,
+    pub full_name: String,
 }

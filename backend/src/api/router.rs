@@ -7,7 +7,7 @@ use axum::{
 use tower_http::{limit::RequestBodyLimitLayer, trace::TraceLayer};
 
 use crate::api::handlers::{
-    admin_mgmt, auth, cashbox, debts, fabrics, orders, ready_made, reports,
+    admin_mgmt, auth, cashbox, debts, fabrics, orders, ready_made, reports, tailors,
 };
 use crate::state::AppState;
 
@@ -69,7 +69,7 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/api/v1/orders/{id}/deliver", post(orders::deliver_order))
         .route("/api/v1/orders/{id}/cancel", post(orders::cancel_order))
-        // Ready-Made Abayas (Case 4)
+        // Ready-Made Abayas (Case 4 + Day-0 Opening Stock)
         .route("/api/v1/ready-made", get(ready_made::list_ready_made))
         .route(
             "/api/v1/ready-made/produce",
@@ -84,6 +84,10 @@ pub fn build_router(state: AppState) -> Router {
             post(ready_made::return_ready_made),
         )
         .route(
+            "/api/v1/admin/ready-made/opening",
+            post(ready_made::create_opening_ready_made),
+        )
+        .route(
             "/api/v1/admin/ready-made/{id}/write-off",
             post(ready_made::write_off_ready_made),
         )
@@ -94,7 +98,13 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/admin/debts/{id}/write-off",
             post(debts::write_off_debt),
         )
-        // Expenses, Owner Equity, Tailors, Cashbox Reconciliation & Safe Reversals
+        // Worker-safe Tailors selector & Advances (Admin + Worker)
+        .route("/api/v1/tailors", get(tailors::list_worker_tailors))
+        .route(
+            "/api/v1/tailors/{id}/advance",
+            post(tailors::create_tailor_advance),
+        )
+        // Expenses, Owner Equity, Multi-Tailor Atelier, Cashbox Reconciliation & Safe Reversals
         .route(
             "/api/v1/expenses",
             get(cashbox::list_expenses).post(cashbox::create_expense),
@@ -109,12 +119,37 @@ pub fn build_router(state: AppState) -> Router {
             post(cashbox::opening_balance),
         )
         .route(
+            "/api/v1/admin/tailors",
+            get(tailors::list_admin_tailors).post(tailors::create_tailor),
+        )
+        .route(
+            "/api/v1/admin/tailors/unallocated-work",
+            get(tailors::list_unallocated_work),
+        )
+        .route("/api/v1/admin/tailors/allocate", post(tailors::allocate_work))
+        .route(
             "/api/v1/admin/tailors/balance",
             get(cashbox::list_tailor_balances),
         )
         .route(
             "/api/v1/admin/tailors/payouts",
             post(cashbox::create_tailor_payout),
+        )
+        .route(
+            "/api/v1/admin/tailors/{id}",
+            patch(tailors::update_tailor),
+        )
+        .route(
+            "/api/v1/admin/tailors/{id}/statement",
+            get(tailors::get_tailor_statement),
+        )
+        .route(
+            "/api/v1/admin/tailors/{id}/accrue-salary",
+            post(tailors::accrue_monthly_salary),
+        )
+        .route(
+            "/api/v1/admin/atelier/summary",
+            get(tailors::get_atelier_summary),
         )
         .route(
             "/api/v1/admin/cashbox/reconciliations",

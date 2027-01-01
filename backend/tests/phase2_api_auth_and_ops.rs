@@ -64,7 +64,7 @@ fn assert_no_secret_keys_leaked(val: &Value, context: &str) {
 
 async fn assert_all_7_integrity_zero(pool: &PgPool, label: &str) {
     let checks = fetch_accounting_integrity_checks(pool).await.unwrap();
-    assert_eq!(checks.len(), 7);
+    assert_eq!(checks.len(), 9);
     for c in checks {
         assert_eq!(
             c.discrepancy_dzd, 0,

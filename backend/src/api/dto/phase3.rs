@@ -197,6 +197,7 @@ pub struct ShopSettingsDto {
     pub tailoring_only_share_bps: i32,
     pub max_worker_concession_bps: Option<i32>,
     pub max_worker_expense_dzd: Option<i64>,
+    pub max_worker_tailor_advance_dzd: Option<i64>,
     pub allow_credit_on_fabric_sale: bool,
     pub allow_credit_on_ready_made: bool,
 }
@@ -208,6 +209,7 @@ pub struct UpdateTailoringCutSettingsRequest {
     pub percentage_bps: Option<BasisPoints>,
     pub max_worker_concession_bps: Option<Option<BasisPoints>>,
     pub max_worker_expense_dzd: Option<Option<PositiveDzd>>,
+    pub max_worker_tailor_advance_dzd: Option<Option<PositiveDzd>>,
     pub allow_credit_on_fabric_sale: Option<bool>,
     pub allow_credit_on_ready_made: Option<bool>,
 }

@@ -8,6 +8,7 @@ pub mod fabrics;
 pub mod orders;
 pub mod ready_made;
 pub mod reports;
+pub mod tailors;
 
 use sqlx::{Postgres, Transaction};
 use uuid::Uuid;

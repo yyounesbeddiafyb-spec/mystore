@@ -246,6 +246,24 @@ pub struct ProduceReadyMadeRequest {
     pub suggested_sale_price_dzd: Option<PositiveDzd>,
 }
 
+/// Day-0 Opening Stock entry for pre-existing Ready-Made Abayas in the shop.
+/// Posts `Dr 1220 READY_MADE_INVENTORY / Cr 3000 OWNER_CAPITAL` without touching Cashbox, Fabrics, or Tailors.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct CreateOpeningReadyMadeRequest {
+    pub title: String,
+    pub unit_cost_dzd: PositiveDzd,
+    #[serde(default = "default_opening_qty")]
+    pub quantity: i32,
+    pub fabric_label: Option<String>,
+    pub size_label: Option<String>,
+    pub color: Option<String>,
+    pub suggested_sale_price_dzd: Option<PositiveDzd>,
+}
+
+fn default_opening_qty() -> i32 {
+    1
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct SellReadyMadeRequest {
     pub agreed_sale_price_dzd: PositiveDzd,

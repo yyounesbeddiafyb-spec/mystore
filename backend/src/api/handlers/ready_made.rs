@@ -9,8 +9,8 @@ use uuid::Uuid;
 use crate::api::dto::{
     admin::AdminReadyMadeDto,
     common::{
-        ProduceReadyMadeRequest, ReadyMadeQuery, ReturnReadyMadeRequest, SellReadyMadeRequest,
-        WriteOffReadyMadeRequest,
+        CreateOpeningReadyMadeRequest, ProduceReadyMadeRequest, ReadyMadeQuery,
+        ReturnReadyMadeRequest, SellReadyMadeRequest, WriteOffReadyMadeRequest,
     },
     worker::WorkerReadyMadeDto,
 };
@@ -163,4 +163,34 @@ pub async fn write_off_ready_made(
     let dto = AdminReadyMadeDto::from(row);
     let id = dto.id;
     gate.commit(StatusCode::OK, Some(id), dto).await
+}
+
+pub async fn create_opening_ready_made(
+    State(state): State<AppState>,
+    admin: AdminUser,
+    IdempotencyKey(idem_key): IdempotencyKey,
+    Json(req): Json<CreateOpeningReadyMadeRequest>,
+) -> Result<Response, AppError> {
+    let mut gate = match begin_idempotent_tx(
+        &state.db,
+        admin.user_id(),
+        idem_key,
+        "POST",
+        "/api/v1/admin/ready-made/opening",
+        &req,
+    )
+    .await?
+    {
+        IdempotentGate::Replayed(resp) => return Ok(resp),
+        IdempotentGate::Proceed(g) => g,
+    };
+
+    let rows =
+        ready_made::create_opening_ready_made_tx(gate.tx(), admin.user_id(), idem_key, &req)
+            .await?;
+    let first_id = rows.first().map(|r| r.id);
+    let dtos: Vec<AdminReadyMadeDto> = rows.into_iter().map(AdminReadyMadeDto::from).collect();
+    let val = serde_json::to_value(&dtos)
+        .map_err(|e| AppError::Internal(format!("Serialize error: {e}")))?;
+    gate.commit(StatusCode::CREATED, first_id, val).await
 }

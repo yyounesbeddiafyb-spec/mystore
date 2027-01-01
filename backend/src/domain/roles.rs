@@ -125,6 +125,9 @@ pub enum TailorLedgerType {
     OrderAccrual,
     ReadyMadeAccrual,
     MonthlySalaryAccrual,
+    AllocationIn,
+    AllocationOut,
+    Advance,
     Payout,
     Reversal,
 }
@@ -160,6 +163,7 @@ pub enum ReconciliationStatus {
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum JournalEventType {
     OpeningBalance,
+    OpeningReadyMade,
     OwnerInjection,
     OwnerDraw,
     FabricRestock,
@@ -167,6 +171,7 @@ pub enum JournalEventType {
     FabricSale,
     OrderCreatedDeposit,
     OrderAdditionalDeposit,
+    OrderMarkedReady,
     OrderDelivered,
     OrderCancelled,
     ReadyMadeProduced,
@@ -176,7 +181,9 @@ pub enum JournalEventType {
     DebtRepayment,
     DebtWriteoff,
     OperatingExpense,
+    TailorWorkAllocated,
     TailorSalaryAccrual,
+    TailorAdvance,
     TailorPayout,
     CashboxShortage,
     CashboxOverage,

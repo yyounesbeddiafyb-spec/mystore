@@ -72,6 +72,7 @@ pub struct OrderItemRow {
     pub tailoring_price_dzd: i64,
     pub shop_share_dzd: i64,
     pub tailor_share_dzd: i64,
+    pub wip_tailoring_cost_dzd: i64,
 }
 
 pub struct OrderWithItems {
@@ -200,7 +201,7 @@ pub async fn fetch_order_with_items_tx(
         SELECT id, order_id, item_index, description, fabric_id, fabric_name_snapshot,
                length_cm, fabric_purchase_price_snapshot_dzd, fabric_sale_price_snapshot_dzd,
                fabric_cost_total_dzd, fabric_sale_total_dzd, tailor_id,
-               tailoring_price_dzd, shop_share_dzd, tailor_share_dzd
+               tailoring_price_dzd, shop_share_dzd, tailor_share_dzd, wip_tailoring_cost_dzd
         FROM order_items
         WHERE order_id = $1
         ORDER BY item_index ASC
@@ -265,7 +266,7 @@ pub async fn list_orders_with_items(
             SELECT id, order_id, item_index, description, fabric_id, fabric_name_snapshot,
                    length_cm, fabric_purchase_price_snapshot_dzd, fabric_sale_price_snapshot_dzd,
                    fabric_cost_total_dzd, fabric_sale_total_dzd, tailor_id,
-                   tailoring_price_dzd, shop_share_dzd, tailor_share_dzd
+                   tailoring_price_dzd, shop_share_dzd, tailor_share_dzd, wip_tailoring_cost_dzd
             FROM order_items
             WHERE order_id = $1
             ORDER BY item_index ASC
@@ -1003,9 +1004,12 @@ pub async fn add_order_deposit_tx(
 }
 
 /// Transitions an open order from `IN_PROGRESS` to `READY_FOR_PICKUP`.
+/// Accrues tailoring share immediately into `1235 WIP_TAILORING` / `2200 TAILOR_PAYABLE` (UNIFIED_POOL)
+/// so the Admin can allocate and pay tailors as soon as sewing finishes, even before customer pickup.
 pub async fn update_order_status_tx(
     tx: &mut Transaction<'_, Postgres>,
     actor_user_id: Uuid,
+    idempotency_key: Uuid,
     order_id: Uuid,
     req: &UpdateOrderStatusRequest,
 ) -> Result<OrderWithItems, AppError> {
@@ -1029,12 +1033,73 @@ pub async fn update_order_status_tx(
         ));
     }
 
-    sqlx::query("UPDATE orders SET status = $2 WHERE id = $1")
+    let order_full = fetch_order_with_items_tx(tx, order_id).await?;
+    let tailor_share_total = order_full.order.tailor_share_total_dzd;
+
+    let mut ready_je_id: Option<Uuid> = None;
+    if tailor_share_total > 0 {
+        let je_id = JournalEntryBuilder::new(
+            JournalEventType::OrderMarkedReady,
+            format!(
+                "جاهزية الطلب #{} ({}) — ترحيل الخياطة للتوزيع",
+                order_full.order.order_number, order_full.order.customer_name_snapshot
+            ),
+            "ORDER",
+            Some(order_id),
+            actor_user_id,
+            Some(idempotency_key),
+        )
+        .debit(coa::WIP_TAILORING, tailor_share_total, None)
+        .credit(coa::TAILOR_PAYABLE, tailor_share_total, None)
+        .post(tx)
+        .await?;
+
+        sqlx::query(
+            "UPDATE order_items SET wip_tailoring_cost_dzd = tailor_share_dzd WHERE order_id = $1",
+        )
         .bind(order_id)
-        .bind(req.status)
         .execute(&mut **tx)
         .await
         .map_err(AppError::from_db_err)?;
+
+        for item in &order_full.items {
+            if item.tailor_share_dzd > 0 {
+                sqlx::query(
+                    r#"
+                    INSERT INTO tailor_ledger_entries (
+                        tailor_id, entry_type, amount_dzd, order_item_id, journal_entry_id, created_by_user_id
+                    ) VALUES ($1, $2, $3, $4, $5, $6)
+                    "#,
+                )
+                .bind(item.tailor_id)
+                .bind(TailorLedgerType::OrderAccrual)
+                .bind(item.tailor_share_dzd)
+                .bind(item.id)
+                .bind(je_id)
+                .bind(actor_user_id)
+                .execute(&mut **tx)
+                .await
+                .map_err(AppError::from_db_err)?;
+            }
+        }
+        ready_je_id = Some(je_id);
+    }
+
+    sqlx::query(
+        r#"
+        UPDATE orders
+        SET status = $2,
+            tailoring_accrued_at = CASE WHEN $3::UUID IS NOT NULL THEN NOW() ELSE tailoring_accrued_at END,
+            ready_journal_entry_id = COALESCE($3, ready_journal_entry_id)
+        WHERE id = $1
+        "#,
+    )
+    .bind(order_id)
+    .bind(req.status)
+    .bind(ready_je_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(AppError::from_db_err)?;
 
     record_audit_log(
         tx,
@@ -1044,7 +1109,10 @@ pub async fn update_order_status_tx(
         Some(order_id),
         None,
         Some(serde_json::json!({ "status": current })),
-        Some(serde_json::json!({ "status": req.status })),
+        Some(serde_json::json!({
+            "status": req.status,
+            "wip_tailoring_accrued_dzd": tailor_share_total
+        })),
     )
     .await?;
 

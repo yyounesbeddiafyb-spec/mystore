@@ -9,9 +9,11 @@ pub mod coa {
     // Assets (DEBIT normal)
     pub const CASHBOX: i16 = 1010;
     pub const ACCOUNTS_RECEIVABLE: i16 = 1100;
+    pub const TAILOR_ADVANCES: i16 = 1150;
     pub const FABRIC_INVENTORY: i16 = 1210;
     pub const READY_MADE_INVENTORY: i16 = 1220;
     pub const WIP_FABRIC: i16 = 1230;
+    pub const WIP_TAILORING: i16 = 1235;
 
     // Liabilities (CREDIT normal)
     pub const DEFERRED_DEPOSITS: i16 = 2100;

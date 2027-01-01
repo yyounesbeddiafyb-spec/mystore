@@ -137,6 +137,39 @@ pub fn calc_max_worker_concession_dzd(
     NonNegativeDzd::new(cap)
 }
 
+/// Splits a positive tailor ledger increase (`+increase_dzd`, e.g. piece-rate allocation,
+/// monthly salary accrual, or payout reversal) across:
+/// - `credit_1150` (`TAILOR_ADVANCES`): settles any negative balance (active advance) first
+/// - `credit_2200` (`TAILOR_PAYABLE`): remaining amount increases liability owed to tailor
+///
+/// Invariant: `credit_1150 + credit_2200 == increase_dzd`, and preserves:
+/// `GL_2200 = max(new_net, 0)` and `GL_1150 = max(-new_net, 0)`.
+pub fn split_tailor_increase(current_net_balance_dzd: i64, increase_dzd: i64) -> (i64, i64) {
+    debug_assert!(increase_dzd >= 0);
+    let active_advance = if current_net_balance_dzd < 0 {
+        current_net_balance_dzd.saturating_neg()
+    } else {
+        0
+    };
+    let credit_1150 = increase_dzd.min(active_advance);
+    let credit_2200 = increase_dzd - credit_1150;
+    (credit_1150, credit_2200)
+}
+
+/// Splits a negative tailor ledger decrease (`-decrease_dzd`, e.g. cash advance or payout) across:
+/// - `debit_2200` (`TAILOR_PAYABLE`): draws down positive payable balance first
+/// - `debit_1150` (`TAILOR_ADVANCES`): any excess becomes a receivable advance asset
+///
+/// Invariant: `debit_2200 + debit_1150 == decrease_dzd`, and preserves:
+/// `GL_2200 = max(new_net, 0)` and `GL_1150 = max(-new_net, 0)`.
+pub fn split_tailor_decrease(current_net_balance_dzd: i64, decrease_dzd: i64) -> (i64, i64) {
+    debug_assert!(decrease_dzd >= 0);
+    let current_payable = current_net_balance_dzd.max(0);
+    let debit_2200 = decrease_dzd.min(current_payable);
+    let debit_1150 = decrease_dzd - debit_2200;
+    (debit_2200, debit_1150)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -207,5 +240,19 @@ mod tests {
         assert_eq!(shop.as_i64(), 1013);
         assert_eq!(tailor.as_i64(), 3487);
         assert_eq!(shop.as_i64() + tailor.as_i64(), 4500);
+    }
+
+    #[test]
+    fn tailor_payable_and_advance_crossing_zero_is_exact() {
+        // Monthly tailor starts at 0, takes 10,000 advance -> Dr 2200 = 0, Dr 1150 = 10,000 (net = -10,000)
+        assert_eq!(split_tailor_decrease(0, 10_000), (0, 10_000));
+        // End of month salary 40,000 -> Cr 1150 = 10,000, Cr 2200 = 30,000 (net = +30,000)
+        assert_eq!(split_tailor_increase(-10_000, 40_000), (10_000, 30_000));
+        // Piece-rate tailor at +2,000 takes 5,000 advance -> Dr 2200 = 2,000, Dr 1150 = 3,000 (net = -3,000)
+        assert_eq!(split_tailor_decrease(2_000, 5_000), (2_000, 3_000));
+        // Earns 1,200 piece -> still negative (-1,800): Cr 1150 = 1,200, Cr 2200 = 0
+        assert_eq!(split_tailor_increase(-3_000, 1_200), (1_200, 0));
+        // Earns 3,000 piece -> crosses to +1,200: Cr 1150 = 1,800, Cr 2200 = 1,200
+        assert_eq!(split_tailor_increase(-1_800, 3_000), (1_800, 1_200));
     }
 }

@@ -35,7 +35,7 @@ async fn assert_all_7_integrity_checks_zero(pool: &PgPool, step_label: &str) {
     let checks = fetch_accounting_integrity_checks(pool)
         .await
         .expect("fetch_accounting_integrity_checks failed");
-    assert_eq!(checks.len(), 7, "Expected 7 accounting integrity checks");
+    assert_eq!(checks.len(), 9, "Expected 9 accounting integrity checks");
     for check in checks {
         assert_eq!(
             check.discrepancy_dzd, 0,

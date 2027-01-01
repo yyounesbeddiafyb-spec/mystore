@@ -24,6 +24,7 @@ struct SettingsRow {
     tailoring_only_share_bps: i32,
     max_worker_concession_bps: Option<i32>,
     max_worker_expense_dzd: Option<i64>,
+    max_worker_tailor_advance_dzd: Option<i64>,
     allow_credit_on_fabric_sale: bool,
     allow_credit_on_ready_made: bool,
 }
@@ -38,6 +39,7 @@ impl From<SettingsRow> for ShopSettingsDto {
             tailoring_only_share_bps: r.tailoring_only_share_bps,
             max_worker_concession_bps: r.max_worker_concession_bps,
             max_worker_expense_dzd: r.max_worker_expense_dzd,
+            max_worker_tailor_advance_dzd: r.max_worker_tailor_advance_dzd,
             allow_credit_on_fabric_sale: r.allow_credit_on_fabric_sale,
             allow_credit_on_ready_made: r.allow_credit_on_ready_made,
         }
@@ -50,6 +52,7 @@ pub async fn get_settings(pool: &PgPool) -> Result<ShopSettingsDto, AppError> {
         SELECT shop_name, currency_code, tailoring_only_share_mode,
                tailoring_only_share_fixed_dzd, tailoring_only_share_bps,
                max_worker_concession_bps, max_worker_expense_dzd,
+               max_worker_tailor_advance_dzd,
                allow_credit_on_fabric_sale, allow_credit_on_ready_made
         FROM shop_settings WHERE id = 1
         "#,
@@ -70,6 +73,7 @@ pub async fn update_tailoring_cut_settings_tx(
         SELECT shop_name, currency_code, tailoring_only_share_mode,
                tailoring_only_share_fixed_dzd, tailoring_only_share_bps,
                max_worker_concession_bps, max_worker_expense_dzd,
+               max_worker_tailor_advance_dzd,
                allow_credit_on_fabric_sale, allow_credit_on_ready_made
         FROM shop_settings WHERE id = 1 FOR UPDATE
         "#,
@@ -94,6 +98,10 @@ pub async fn update_tailoring_cut_settings_tx(
         Some(opt) => opt.map(|v| v.as_i64()),
         None => old.max_worker_expense_dzd,
     };
+    let new_advance_cap = match req.max_worker_tailor_advance_dzd {
+        Some(opt) => opt.map(|v| v.as_i64()),
+        None => old.max_worker_tailor_advance_dzd,
+    };
     let new_credit_fabric = req
         .allow_credit_on_fabric_sale
         .unwrap_or(old.allow_credit_on_fabric_sale);
@@ -109,14 +117,16 @@ pub async fn update_tailoring_cut_settings_tx(
             tailoring_only_share_bps = $3,
             max_worker_concession_bps = $4,
             max_worker_expense_dzd = $5,
-            allow_credit_on_fabric_sale = $6,
-            allow_credit_on_ready_made = $7,
-            updated_by_user_id = $8,
+            max_worker_tailor_advance_dzd = $6,
+            allow_credit_on_fabric_sale = $7,
+            allow_credit_on_ready_made = $8,
+            updated_by_user_id = $9,
             updated_at = NOW()
         WHERE id = 1
         RETURNING shop_name, currency_code, tailoring_only_share_mode,
                   tailoring_only_share_fixed_dzd, tailoring_only_share_bps,
                   max_worker_concession_bps, max_worker_expense_dzd,
+                  max_worker_tailor_advance_dzd,
                   allow_credit_on_fabric_sale, allow_credit_on_ready_made
         "#,
     )
@@ -125,6 +135,7 @@ pub async fn update_tailoring_cut_settings_tx(
     .bind(new_bps)
     .bind(new_concession_cap)
     .bind(new_expense_cap)
+    .bind(new_advance_cap)
     .bind(new_credit_fabric)
     .bind(new_credit_rm)
     .bind(admin_user_id)

@@ -141,12 +141,26 @@ pub async fn deliver_order_tx(
         }
     }
 
-    // Move WIP fabric -> Fabric COGS and accrue full Tailor Share -> Tailor Payable
+    // Move WIP fabric -> Fabric COGS.
+    // If order was ALREADY marked READY_FOR_PICKUP, tailoring was already accrued into 1235 WIP_TAILORING
+    // (and possibly already allocated to tailors + atelier retained share), so move remaining 1235 -> 5015.
+    // Otherwise (direct IN_PROGRESS -> DELIVERED), accrue full tailor share directly into 5015 / 2200.
+    let already_accrued_on_ready = locked_status == OrderStatus::ReadyForPickup;
+    let wip_tailoring_remaining: i64 = order_full.items.iter().map(|i| i.wip_tailoring_cost_dzd).sum();
+
     jb = jb
         .debit(coa::FABRIC_COGS, fabric_cogs, None)
-        .credit(coa::WIP_FABRIC, fabric_cogs, None)
-        .debit(coa::TAILORING_COGS, order.tailor_share_total_dzd, None)
-        .credit(coa::TAILOR_PAYABLE, order.tailor_share_total_dzd, None);
+        .credit(coa::WIP_FABRIC, fabric_cogs, None);
+
+    if already_accrued_on_ready {
+        jb = jb
+            .debit(coa::TAILORING_COGS, wip_tailoring_remaining, None)
+            .credit(coa::WIP_TAILORING, wip_tailoring_remaining, None);
+    } else {
+        jb = jb
+            .debit(coa::TAILORING_COGS, order.tailor_share_total_dzd, None)
+            .credit(coa::TAILOR_PAYABLE, order.tailor_share_total_dzd, None);
+    }
 
     let je_id = jb.post(tx).await?;
 
@@ -162,7 +176,8 @@ pub async fn deliver_order_tx(
             debt_created_dzd = $6,
             delivered_at = NOW(),
             delivered_by_user_id = $7,
-            delivery_journal_entry_id = $8
+            delivery_journal_entry_id = $8,
+            tailoring_accrued_at = COALESCE(tailoring_accrued_at, NOW())
         WHERE id = $1
         "#,
     )
@@ -178,25 +193,33 @@ pub async fn deliver_order_tx(
     .await
     .map_err(AppError::from_db_err)?;
 
-    // Record per-item tailor accruals (Phase 1 unified pool & Phase 2 multi-tailor compatible)
-    for item in &order_full.items {
-        if item.tailor_share_dzd > 0 {
-            sqlx::query(
-                r#"
-                INSERT INTO tailor_ledger_entries (
-                    tailor_id, entry_type, amount_dzd, order_item_id, journal_entry_id, created_by_user_id
-                ) VALUES ($1, $2, $3, $4, $5, $6)
-                "#,
-            )
-            .bind(item.tailor_id)
-            .bind(TailorLedgerType::OrderAccrual)
-            .bind(item.tailor_share_dzd)
-            .bind(item.id)
-            .bind(je_id)
-            .bind(actor_user_id)
+    if already_accrued_on_ready {
+        sqlx::query("UPDATE order_items SET wip_tailoring_cost_dzd = 0 WHERE order_id = $1")
+            .bind(order.id)
             .execute(&mut **tx)
             .await
             .map_err(AppError::from_db_err)?;
+    } else {
+        // Record per-item tailor accruals (UNIFIED_POOL awaiting Admin allocation)
+        for item in &order_full.items {
+            if item.tailor_share_dzd > 0 {
+                sqlx::query(
+                    r#"
+                    INSERT INTO tailor_ledger_entries (
+                        tailor_id, entry_type, amount_dzd, order_item_id, journal_entry_id, created_by_user_id
+                    ) VALUES ($1, $2, $3, $4, $5, $6)
+                    "#,
+                )
+                .bind(item.tailor_id)
+                .bind(TailorLedgerType::OrderAccrual)
+                .bind(item.tailor_share_dzd)
+                .bind(item.id)
+                .bind(je_id)
+                .bind(actor_user_id)
+                .execute(&mut **tx)
+                .await
+                .map_err(AppError::from_db_err)?;
+            }
         }
     }
 

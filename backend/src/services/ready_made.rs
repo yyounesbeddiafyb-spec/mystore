@@ -5,8 +5,8 @@ use uuid::Uuid;
 use crate::api::dto::{
     admin::{AdminReadyMadeDto, AdminReadyMadeSaleDto},
     common::{
-        ProduceReadyMadeRequest, ReturnReadyMadeRequest, SellReadyMadeRequest,
-        WriteOffReadyMadeRequest,
+        CreateOpeningReadyMadeRequest, ProduceReadyMadeRequest, ReturnReadyMadeRequest,
+        SellReadyMadeRequest, WriteOffReadyMadeRequest,
     },
     worker::{WorkerReadyMadeDto, WorkerReadyMadeSaleDto},
 };
@@ -35,11 +35,13 @@ pub struct ReadyMadeRow {
     pub size_label: Option<String>,
     pub color: Option<String>,
     pub status: ReadyMadeStatus,
-    pub fabric_id: Uuid,
+    pub is_opening_stock: bool,
+    pub fabric_id: Option<Uuid>,
     pub fabric_name_snapshot: String,
-    pub fabric_length_cm: i32,
+    pub fabric_length_cm: Option<i32>,
     pub fabric_cost_dzd: i64,
     pub tailoring_cost_dzd: i64,
+    pub atelier_retained_dzd: i64,
     pub unit_cost_dzd: i64,
     pub suggested_sale_price_dzd: Option<i64>,
     pub created_at: DateTime<Utc>,
@@ -72,11 +74,13 @@ impl From<ReadyMadeRow> for AdminReadyMadeDto {
             size_label: r.size_label,
             color: r.color,
             status: r.status,
+            is_opening_stock: r.is_opening_stock,
             fabric_id: r.fabric_id,
             fabric_name: r.fabric_name_snapshot,
             fabric_length_cm: r.fabric_length_cm,
             fabric_cost_dzd: r.fabric_cost_dzd,
             tailoring_cost_dzd: r.tailoring_cost_dzd,
+            atelier_retained_dzd: r.atelier_retained_dzd,
             unit_cost_dzd: r.unit_cost_dzd,
             suggested_sale_price_dzd: r.suggested_sale_price_dzd,
             created_at: r.created_at,
@@ -90,9 +94,9 @@ pub async fn list_ready_made_rows(
 ) -> Result<Vec<ReadyMadeRow>, AppError> {
     let rows = sqlx::query_as(
         r#"
-        SELECT id, sku, title, size_label, color, status,
+        SELECT id, sku, title, size_label, color, status, is_opening_stock,
                fabric_id, fabric_name_snapshot, fabric_length_cm,
-               fabric_cost_dzd, tailoring_cost_dzd, unit_cost_dzd,
+               fabric_cost_dzd, tailoring_cost_dzd, atelier_retained_dzd, unit_cost_dzd,
                suggested_sale_price_dzd, created_at
         FROM ready_made_abayas
         WHERE ($1::ready_made_status IS NULL OR status = $1)
@@ -159,9 +163,9 @@ pub async fn produce_ready_made_tx(
             production_journal_entry_id, created_by_user_id
         )
         VALUES ($1, $2, $3, 'IN_STOCK', $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-        RETURNING id, sku, title, size_label, color, status,
+        RETURNING id, sku, title, size_label, color, status, is_opening_stock,
                   fabric_id, fabric_name_snapshot, fabric_length_cm,
-                  fabric_cost_dzd, tailoring_cost_dzd, unit_cost_dzd,
+                  fabric_cost_dzd, tailoring_cost_dzd, atelier_retained_dzd, unit_cost_dzd,
                   suggested_sale_price_dzd, created_at
         "#,
     )
@@ -305,9 +309,9 @@ pub async fn sell_ready_made_tx(
     // Global Lock Order Level 3: lock ready_made_abayas FOR UPDATE
     let abaya: ReadyMadeRow = sqlx::query_as(
         r#"
-        SELECT id, sku, title, size_label, color, status,
+        SELECT id, sku, title, size_label, color, status, is_opening_stock,
                fabric_id, fabric_name_snapshot, fabric_length_cm,
-               fabric_cost_dzd, tailoring_cost_dzd, unit_cost_dzd,
+               fabric_cost_dzd, tailoring_cost_dzd, atelier_retained_dzd, unit_cost_dzd,
                suggested_sale_price_dzd, created_at
         FROM ready_made_abayas
         WHERE id = $1
@@ -495,9 +499,9 @@ pub async fn return_ready_made_tx(
     // Lock ready_made_abayas (Level 3)
     let abaya: ReadyMadeRow = sqlx::query_as(
         r#"
-        SELECT id, sku, title, size_label, color, status,
+        SELECT id, sku, title, size_label, color, status, is_opening_stock,
                fabric_id, fabric_name_snapshot, fabric_length_cm,
-               fabric_cost_dzd, tailoring_cost_dzd, unit_cost_dzd,
+               fabric_cost_dzd, tailoring_cost_dzd, atelier_retained_dzd, unit_cost_dzd,
                suggested_sale_price_dzd, created_at
         FROM ready_made_abayas
         WHERE id = $1
@@ -641,9 +645,9 @@ pub async fn return_ready_made_tx(
                 damaged_reason = $3,
                 damage_journal_entry_id = $4
             WHERE id = $1
-            RETURNING id, sku, title, size_label, color, status,
+            RETURNING id, sku, title, size_label, color, status, is_opening_stock,
                       fabric_id, fabric_name_snapshot, fabric_length_cm,
-                      fabric_cost_dzd, tailoring_cost_dzd, unit_cost_dzd,
+                      fabric_cost_dzd, tailoring_cost_dzd, atelier_retained_dzd, unit_cost_dzd,
                       suggested_sale_price_dzd, created_at
             "#,
         )
@@ -660,9 +664,9 @@ pub async fn return_ready_made_tx(
             UPDATE ready_made_abayas
             SET status = 'IN_STOCK'
             WHERE id = $1
-            RETURNING id, sku, title, size_label, color, status,
+            RETURNING id, sku, title, size_label, color, status, is_opening_stock,
                       fabric_id, fabric_name_snapshot, fabric_length_cm,
-                      fabric_cost_dzd, tailoring_cost_dzd, unit_cost_dzd,
+                      fabric_cost_dzd, tailoring_cost_dzd, atelier_retained_dzd, unit_cost_dzd,
                       suggested_sale_price_dzd, created_at
             "#,
         )
@@ -726,9 +730,9 @@ pub async fn write_off_ready_made_tx(
 
     let abaya: ReadyMadeRow = sqlx::query_as(
         r#"
-        SELECT id, sku, title, size_label, color, status,
+        SELECT id, sku, title, size_label, color, status, is_opening_stock,
                fabric_id, fabric_name_snapshot, fabric_length_cm,
-               fabric_cost_dzd, tailoring_cost_dzd, unit_cost_dzd,
+               fabric_cost_dzd, tailoring_cost_dzd, atelier_retained_dzd, unit_cost_dzd,
                suggested_sale_price_dzd, created_at
         FROM ready_made_abayas
         WHERE id = $1
@@ -769,9 +773,9 @@ pub async fn write_off_ready_made_tx(
             damaged_reason = $3,
             damage_journal_entry_id = $4
         WHERE id = $1
-        RETURNING id, sku, title, size_label, color, status,
+        RETURNING id, sku, title, size_label, color, status, is_opening_stock,
                   fabric_id, fabric_name_snapshot, fabric_length_cm,
-                  fabric_cost_dzd, tailoring_cost_dzd, unit_cost_dzd,
+                  fabric_cost_dzd, tailoring_cost_dzd, atelier_retained_dzd, unit_cost_dzd,
                   suggested_sale_price_dzd, created_at
         "#,
     )
@@ -796,4 +800,108 @@ pub async fn write_off_ready_made_tx(
     .await?;
 
     Ok(updated)
+}
+
+/// Day-0 Opening Stock entry for pre-existing Ready-Made Abayas already hanging in the shop.
+/// - Posts `Dr 1220 READY_MADE_INVENTORY / Cr 3000 OWNER_CAPITAL` for `unit_cost_dzd * quantity`.
+/// - Does NOT deduct Fabric Inventory (`1210`), does NOT touch Cashbox (`1010`), and does NOT
+///   create any Tailor Payable (`2200`).
+pub async fn create_opening_ready_made_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    admin_user_id: Uuid,
+    idempotency_key: Uuid,
+    req: &CreateOpeningReadyMadeRequest,
+) -> Result<Vec<ReadyMadeRow>, AppError> {
+    let clean_title = req.title.trim();
+    if clean_title.chars().count() < 2 {
+        return Err(AppError::validation("اسم/موديل العباية الجاهزة مطلوب"));
+    }
+    if !(1..=200).contains(&req.quantity) {
+        return Err(AppError::validation(
+            "الكمية يجب أن تكون بين 1 و 200 قطعة في الدفعة الواحدة",
+        ));
+    }
+
+    let unit_cost = req.unit_cost_dzd.as_i64();
+    let total_cost = unit_cost
+        .checked_mul(i64::from(req.quantity))
+        .ok_or_else(|| AppError::validation("تجاوز الحد الأقصى لقيمة المخزون"))?;
+
+    let tailor_id = get_default_tailor_id(tx).await?;
+    let fabric_label = req
+        .fabric_label
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("مخزون افتتاحي");
+
+    let je_id = JournalEntryBuilder::new(
+        JournalEventType::OpeningReadyMade,
+        format!(
+            "رصيد افتتاحي عبايات جاهزة: {clean_title} (×{})",
+            req.quantity
+        ),
+        "OPENING_READY_MADE",
+        None,
+        admin_user_id,
+        Some(idempotency_key),
+    )
+    .debit(coa::READY_MADE_INVENTORY, total_cost, None)
+    .credit(coa::OWNER_CAPITAL, total_cost, None)
+    .post(tx)
+    .await?;
+
+    let mut created = Vec::with_capacity(usize::try_from(req.quantity).unwrap_or(1));
+    for _ in 0..req.quantity {
+        let row: ReadyMadeRow = sqlx::query_as(
+            r#"
+            INSERT INTO ready_made_abayas (
+                title, size_label, color, status, is_opening_stock,
+                fabric_id, fabric_name_snapshot, fabric_length_cm,
+                fabric_purchase_price_snapshot_dzd, fabric_cost_dzd,
+                tailor_id, tailoring_cost_dzd, atelier_retained_dzd, suggested_sale_price_dzd,
+                production_journal_entry_id, created_by_user_id
+            )
+            VALUES ($1, $2, $3, 'IN_STOCK', TRUE, NULL, $4, NULL, 0, $5, $6, 0, 0, $7, $8, $9)
+            RETURNING id, sku, title, size_label, color, status, is_opening_stock,
+                      fabric_id, fabric_name_snapshot, fabric_length_cm,
+                      fabric_cost_dzd, tailoring_cost_dzd, atelier_retained_dzd, unit_cost_dzd,
+                      suggested_sale_price_dzd, created_at
+            "#,
+        )
+        .bind(clean_title)
+        .bind(req.size_label.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+        .bind(req.color.as_deref().map(str::trim).filter(|s| !s.is_empty()))
+        .bind(fabric_label)
+        .bind(unit_cost)
+        .bind(tailor_id)
+        .bind(req.suggested_sale_price_dzd.map(|v| v.as_i64()))
+        .bind(je_id)
+        .bind(admin_user_id)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(AppError::from_db_err)?;
+
+        created.push(row);
+    }
+
+    record_audit_log(
+        tx,
+        Some(admin_user_id),
+        "OPENING_READY_MADE_CREATED",
+        "READY_MADE",
+        created.first().map(|r| r.id),
+        None,
+        None,
+        Some(serde_json::json!({
+            "title": clean_title,
+            "quantity": req.quantity,
+            "unit_cost_dzd": unit_cost,
+            "total_cost_dzd": total_cost,
+            "journal_entry_id": je_id
+        })),
+    )
+    .await?;
+
+    Ok(created)
 }

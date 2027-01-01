@@ -133,6 +133,9 @@ pub async fn cancel_order_tx(
         returned_balances.insert(item_id, (new_cm, new_val, new_avg));
     }
 
+    let was_ready = locked_status == OrderStatus::ReadyForPickup;
+    let mut total_wip_tailoring_cleared: i64 = 0;
+
     for item in &order_full.items {
         let (action, rm_title, rm_size, rm_price) = if item.fabric_id.is_some() {
             let disp = disp_map[&item.id];
@@ -148,31 +151,55 @@ pub async fn cancel_order_tx(
 
         let mut cancel_tailor_payable = 0;
 
-        match action {
-            CancellationFabricAction::ReturnToStock => {
-                total_return_to_stock_dzd += item.fabric_cost_total_dzd;
-                if req.tailoring_completed {
-                    cancel_tailor_payable = item.tailor_share_dzd;
+        if was_ready {
+            total_wip_tailoring_cleared += item.wip_tailoring_cost_dzd;
+            match action {
+                CancellationFabricAction::ReturnToStock => {
+                    total_return_to_stock_dzd += item.fabric_cost_total_dzd;
+                    cancel_tailor_payable = item.wip_tailoring_cost_dzd;
+                    total_cancel_tailor_loss_dzd += cancel_tailor_payable;
+                }
+                CancellationFabricAction::SpoiledCutLoss => {
+                    total_spoiled_fabric_dzd += item.fabric_cost_total_dzd;
+                    cancel_tailor_payable = item.wip_tailoring_cost_dzd;
+                    total_cancel_tailor_loss_dzd += cancel_tailor_payable;
+                }
+                CancellationFabricAction::ConvertedToReadyMade => {
+                    total_rm_fabric_dzd += item.fabric_cost_total_dzd;
+                    total_rm_tailoring_dzd += item.wip_tailoring_cost_dzd;
+                }
+                CancellationFabricAction::None => {
+                    cancel_tailor_payable = item.wip_tailoring_cost_dzd;
                     total_cancel_tailor_loss_dzd += cancel_tailor_payable;
                 }
             }
-            CancellationFabricAction::SpoiledCutLoss => {
-                total_spoiled_fabric_dzd += item.fabric_cost_total_dzd;
-                if req.tailoring_completed {
-                    cancel_tailor_payable = item.tailor_share_dzd;
-                    total_cancel_tailor_loss_dzd += cancel_tailor_payable;
+        } else {
+            match action {
+                CancellationFabricAction::ReturnToStock => {
+                    total_return_to_stock_dzd += item.fabric_cost_total_dzd;
+                    if req.tailoring_completed {
+                        cancel_tailor_payable = item.tailor_share_dzd;
+                        total_cancel_tailor_loss_dzd += cancel_tailor_payable;
+                    }
                 }
-            }
-            CancellationFabricAction::ConvertedToReadyMade => {
-                total_rm_fabric_dzd += item.fabric_cost_total_dzd;
-                total_rm_tailoring_dzd += item.tailor_share_dzd;
-                // Tailor payable is capitalized into Ready-Made Inventory (1220), not lost in 5030
-            }
-            CancellationFabricAction::None => {
-                // Case 3 (TAILORING_ONLY) or fabric-less Bricole
-                if req.tailoring_completed {
-                    cancel_tailor_payable = item.tailor_share_dzd;
-                    total_cancel_tailor_loss_dzd += cancel_tailor_payable;
+                CancellationFabricAction::SpoiledCutLoss => {
+                    total_spoiled_fabric_dzd += item.fabric_cost_total_dzd;
+                    if req.tailoring_completed {
+                        cancel_tailor_payable = item.tailor_share_dzd;
+                        total_cancel_tailor_loss_dzd += cancel_tailor_payable;
+                    }
+                }
+                CancellationFabricAction::ConvertedToReadyMade => {
+                    total_rm_fabric_dzd += item.fabric_cost_total_dzd;
+                    total_rm_tailoring_dzd += item.tailor_share_dzd;
+                    // Tailor payable is capitalized into Ready-Made Inventory (1220), not lost in 5030
+                }
+                CancellationFabricAction::None => {
+                    // Case 3 (TAILORING_ONLY) or fabric-less Bricole
+                    if req.tailoring_completed {
+                        cancel_tailor_payable = item.tailor_share_dzd;
+                        total_cancel_tailor_loss_dzd += cancel_tailor_payable;
+                    }
                 }
             }
         }
@@ -194,7 +221,11 @@ pub async fn cancel_order_tx(
     }
 
     let total_wip_cleared = total_return_to_stock_dzd + total_spoiled_fabric_dzd + total_rm_fabric_dzd;
-    let total_tailor_payable_accrued = total_rm_tailoring_dzd + total_cancel_tailor_loss_dzd;
+    let total_tailor_payable_accrued = if was_ready {
+        0
+    } else {
+        total_rm_tailoring_dzd + total_cancel_tailor_loss_dzd
+    };
 
     let jb = JournalEntryBuilder::new(
         JournalEventType::OrderCancelled,
@@ -211,7 +242,7 @@ pub async fn cancel_order_tx(
     .debit(coa::DEFERRED_DEPOSITS, deposit, None)
     .credit(coa::CASHBOX, refund_dzd, Some("إرجاع عربون للزبون"))
     .credit(coa::FORFEITED_DEPOSIT_REV, forfeit_dzd, Some("تعويض إلغاء"))
-    // Fabric WIP disposition
+    // Fabric & Tailoring WIP disposition
     .debit(coa::FABRIC_INVENTORY, total_return_to_stock_dzd, None)
     .debit(
         coa::SPOILED_CUT_FABRIC_LOSS,
@@ -224,6 +255,7 @@ pub async fn cancel_order_tx(
         None,
     )
     .credit(coa::WIP_FABRIC, total_wip_cleared, None)
+    .credit(coa::WIP_TAILORING, total_wip_tailoring_cleared, None)
     .credit(coa::TAILOR_PAYABLE, total_tailor_payable_accrued, None);
 
     let je_id_opt = if !jb.is_empty() {
@@ -232,7 +264,7 @@ pub async fn cancel_order_tx(
         None
     };
 
-    let any_tailor_work = req.tailoring_completed || total_rm_tailoring_dzd > 0;
+    let any_tailor_work = was_ready || req.tailoring_completed || total_rm_tailoring_dzd > 0;
 
     sqlx::query(
         r#"
@@ -245,7 +277,8 @@ pub async fn cancel_order_tx(
             deposit_forfeited_dzd = $5,
             tailor_work_completed = $6,
             cancellation_tailor_payable_dzd = $7,
-            cancellation_journal_entry_id = $8
+            cancellation_journal_entry_id = $8,
+            tailoring_accrued_at = CASE WHEN $6 THEN COALESCE(tailoring_accrued_at, NOW()) ELSE tailoring_accrued_at END
         WHERE id = $1
         "#,
     )
@@ -262,14 +295,16 @@ pub async fn cancel_order_tx(
     .map_err(AppError::from_db_err)?;
 
     for plan in &plans {
-        let item_work_done =
-            req.tailoring_completed || plan.action == CancellationFabricAction::ConvertedToReadyMade;
+        let item_work_done = was_ready
+            || req.tailoring_completed
+            || plan.action == CancellationFabricAction::ConvertedToReadyMade;
         sqlx::query(
             r#"
             UPDATE order_items
             SET cancellation_fabric_action = $2,
                 tailor_work_completed = $3,
-                cancellation_tailor_payable_dzd = $4
+                cancellation_tailor_payable_dzd = $4,
+                wip_tailoring_cost_dzd = 0
             WHERE id = $1
             "#,
         )
@@ -320,15 +355,21 @@ pub async fn cancel_order_tx(
                     .filter(|s| !s.trim().is_empty())
                     .unwrap_or(&plan.item.description);
 
+                let carried_atelier_retained = if was_ready {
+                    (plan.item.tailor_share_dzd - plan.item.wip_tailoring_cost_dzd).max(0)
+                } else {
+                    0
+                };
+
                 let rm_id: Uuid = sqlx::query_scalar(
                     r#"
                     INSERT INTO ready_made_abayas (
                         title, size_label, status,
                         fabric_id, fabric_name_snapshot, fabric_length_cm,
                         fabric_purchase_price_snapshot_dzd, fabric_cost_dzd,
-                        tailor_id, tailoring_cost_dzd, suggested_sale_price_dzd,
+                        tailor_id, tailoring_cost_dzd, atelier_retained_dzd, suggested_sale_price_dzd,
                         source_order_item_id, production_journal_entry_id, created_by_user_id
-                    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+                    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
                     RETURNING id
                     "#,
                 )
@@ -342,6 +383,7 @@ pub async fn cancel_order_tx(
                 .bind(plan.item.fabric_cost_total_dzd)
                 .bind(plan.item.tailor_id)
                 .bind(plan.item.tailor_share_dzd)
+                .bind(carried_atelier_retained)
                 .bind(plan.suggested_price)
                 .bind(plan.item.id)
                 .bind(je_id)
@@ -350,7 +392,7 @@ pub async fn cancel_order_tx(
                 .await
                 .map_err(AppError::from_db_err)?;
 
-                if plan.item.tailor_share_dzd > 0 {
+                if !was_ready && plan.item.tailor_share_dzd > 0 {
                     sqlx::query(
                         r#"
                         INSERT INTO tailor_ledger_entries (
@@ -368,7 +410,7 @@ pub async fn cancel_order_tx(
                     .await
                     .map_err(AppError::from_db_err)?;
                 }
-            } else if plan.cancel_tailor_payable_dzd > 0 {
+            } else if !was_ready && plan.cancel_tailor_payable_dzd > 0 {
                 // Completed tailoring on cancelled non-ready-made item
                 sqlx::query(
                     r#"
