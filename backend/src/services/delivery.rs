@@ -7,7 +7,7 @@ use crate::domain::{
     money::{BasisPoints, NonNegativeDzd},
     pricing::calc_max_worker_concession_dzd,
     roles::{
-        DebtSourceType, DebtStatus, JournalEventType, OrderStatus, OrderType, PaymentKind,
+        DebtSourceType, DebtStatus, JournalEventType, OrderItemKind, OrderStatus, PaymentKind,
         TailorLedgerType, UserRole,
     },
     state_machine::can_transition_order,
@@ -126,20 +126,29 @@ pub async fn deliver_order_tx(
     )
     .debit(coa::ACCOUNTS_RECEIVABLE, debt, None);
 
-    match order.order_type {
-        OrderType::CustomOrder | OrderType::Bricole => {
-            jb = jb
-                .credit(coa::CUSTOM_BRICOLE_FABRIC_REV, order.fabric_total_dzd, None)
-                .credit(
-                    coa::CUSTOM_BRICOLE_TAILORING_REV,
-                    order.tailoring_total_dzd,
-                    None,
-                );
-        }
-        OrderType::TailoringOnly => {
-            jb = jb.credit(coa::TAILORING_ONLY_REV, order.total_amount_dzd, None);
-        }
-    }
+    // Exact per-item revenue recognition (supports single-type and MIXED orders cleanly)
+    let rev_4020_fabric: i64 = order_full.items.iter().map(|i| i.fabric_sale_total_dzd).sum();
+    let rev_4025_custom_bricole_tailoring: i64 = order_full
+        .items
+        .iter()
+        .filter(|i| i.item_kind != OrderItemKind::CustomerOwnFabric)
+        .map(|i| i.tailoring_price_dzd)
+        .sum();
+    let rev_4030_tailoring_only: i64 = order_full
+        .items
+        .iter()
+        .filter(|i| i.item_kind == OrderItemKind::CustomerOwnFabric)
+        .map(|i| i.tailoring_price_dzd)
+        .sum();
+
+    jb = jb
+        .credit(coa::CUSTOM_BRICOLE_FABRIC_REV, rev_4020_fabric, None)
+        .credit(
+            coa::CUSTOM_BRICOLE_TAILORING_REV,
+            rev_4025_custom_bricole_tailoring,
+            None,
+        )
+        .credit(coa::TAILORING_ONLY_REV, rev_4030_tailoring_only, None);
 
     // Move WIP fabric -> Fabric COGS.
     // If order was ALREADY marked READY_FOR_PICKUP, tailoring was already accrued into 1235 WIP_TAILORING

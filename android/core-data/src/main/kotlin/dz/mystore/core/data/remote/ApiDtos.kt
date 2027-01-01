@@ -4,6 +4,7 @@ import dz.mystore.core.model.CancellationFabricAction
 import dz.mystore.core.model.DebtStatus
 import dz.mystore.core.model.DepositCancelAction
 import dz.mystore.core.model.ExpenseCategory
+import dz.mystore.core.model.OrderItemKind
 import dz.mystore.core.model.OrderStatus
 import dz.mystore.core.model.OrderType
 import dz.mystore.core.model.ReadyMadeStatus
@@ -69,6 +70,7 @@ data class WorkerFabricDto(
 data class WorkerOrderItemDto(
     val id: String,
     @SerialName("item_index") val itemIndex: Int,
+    @SerialName("item_kind") val itemKind: OrderItemKind = OrderItemKind.CUSTOM_SHOP_FABRIC,
     val description: String,
     @SerialName("fabric_id") val fabricId: String? = null,
     @SerialName("fabric_name") val fabricName: String? = null,
@@ -254,6 +256,24 @@ data class CreateFabricSaleRequest(
 @Serializable
 data class AddDepositRequest(
     @SerialName("amount_dzd") val amountDzd: Long,
+    val notes: String? = null
+)
+
+@Serializable
+data class UnifiedOrderItemRequest(
+    @SerialName("item_kind") val itemKind: OrderItemKind,
+    val description: String,
+    @SerialName("fabric_id") val fabricId: String? = null,
+    @SerialName("length_cm") val lengthCm: Int? = null,
+    @SerialName("tailoring_price_dzd") val tailoringPriceDzd: Long = 0
+)
+
+@Serializable
+data class CreateUnifiedOrderRequest(
+    @SerialName("customer_name") val customerName: String,
+    @SerialName("customer_phone") val customerPhone: String? = null,
+    val items: List<UnifiedOrderItemRequest>,
+    @SerialName("deposit_paid_dzd") val depositPaidDzd: Long = 0,
     val notes: String? = null
 )
 

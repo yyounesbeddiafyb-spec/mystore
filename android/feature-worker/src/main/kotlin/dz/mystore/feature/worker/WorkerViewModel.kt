@@ -73,10 +73,11 @@ class WorkerViewModel(
             _state.update { it.copy(isLoading = true) }
             when (val f = client.executeRead { it.listWorkerFabrics() }) {
                 is ApiResult.Success -> {
-                    _state.update { it.copy(fabrics = f.data) }
+                    val activeFabrics = f.data.filter { it.isActive }
+                    _state.update { it.copy(fabrics = activeFabrics) }
                     val now = System.currentTimeMillis()
                     client.database.workerFabricCacheDao().upsertAll(
-                        f.data.map {
+                        activeFabrics.map {
                             CachedWorkerFabricEntity(
                                 id = it.id,
                                 sku = it.sku,
@@ -128,6 +129,20 @@ class WorkerViewModel(
                 existingIdempotencyKey = existingKey
             ) { api, key -> api.createCustomOrder(key, req) }
             handleMutationOutcome(res, "تم تسجيل طلب التفصيل بنجاح", onSuccess)
+        }
+    }
+
+    fun submitUnifiedOrder(req: CreateUnifiedOrderRequest, existingKey: String? = null, onSuccess: () -> Unit) {
+        if (_state.value.isSubmitting) return
+        viewModelScope.launch {
+            _state.update { it.copy(isSubmitting = true, bannerMessage = null) }
+            val res = client.executeIdempotentMutation(
+                method = "POST",
+                endpoint = "/api/v1/orders/unified",
+                payload = req,
+                existingIdempotencyKey = existingKey
+            ) { api, key -> api.createUnifiedOrder(key, req) }
+            handleMutationOutcome(res, "تم تسجيل طلب الزبون الشامل بنجاح", onSuccess)
         }
     }
 

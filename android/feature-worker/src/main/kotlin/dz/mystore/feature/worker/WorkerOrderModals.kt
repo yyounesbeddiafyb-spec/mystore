@@ -1,7 +1,9 @@
 package dz.mystore.feature.worker
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -12,13 +14,11 @@ import androidx.compose.ui.unit.dp
 import dz.mystore.core.data.remote.*
 import dz.mystore.core.model.*
 import dz.mystore.core.ui.components.DzdAmountField
+import dz.mystore.core.ui.components.ElfakherStatusBadge
 import dz.mystore.core.ui.theme.MyStoreColors
 
 /**
- * Delivery & Settlement Modal (Anti-"نقصلي شوي وحشمت" Guard):
- * Shows remaining due; worker enters actual cash received; ANY shortfall MUST be
- * explicitly classified into Delivery Discount (logged with worker name & reason)
- * or Customer Debt (Credit / كريدي) or exact zero-sum split!
+ * Delivery & Settlement Modal (Anti-"نقصلي شوي وحشمت" Guard) — styled with Elfakher palette.
  */
 @Composable
 fun DeliverySettlementDialog(
@@ -52,18 +52,39 @@ fun DeliverySettlementDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("تسليم وتسوية الطلب #${order.orderNumber}", fontWeight = FontWeight.Bold) },
+        shape = RoundedCornerShape(24.dp),
+        containerColor = MyStoreColors.IvoryCard,
+        title = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("تسليم وتسوية الطلب #${order.orderNumber}", fontWeight = FontWeight.ExtraBold, color = MyStoreColors.SlateInk)
+                Text(order.customerName, style = MaterialTheme.typography.bodySmall, color = MyStoreColors.MutedInk)
+            }
+        },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("الزبون: ${order.customerName}")
-                Text(
-                    "المتبقي المطلوب: ${AlgerianMoneyFormatter.formatDzd(remaining)}",
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
+                Surface(
+                    color = MyStoreColors.EmeraldSoft,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.dp, MyStoreColors.AtelierEmerald.copy(alpha = 0.25f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("المتبقي المطلوب:", style = MaterialTheme.typography.bodyMedium, color = MyStoreColors.SlateInk)
+                        Text(
+                            AlgerianMoneyFormatter.formatDzd(remaining),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Black,
+                            color = MyStoreColors.AtelierEmerald
+                        )
+                    }
+                }
 
                 DzdAmountField(
                     value = cashStr,
@@ -73,17 +94,20 @@ fun DeliverySettlementDialog(
 
                 if (shortfall > 0L) {
                     Surface(
-                        color = MyStoreColors.WarningAmber.copy(alpha = 0.14f),
-                        shape = MaterialTheme.shapes.medium
+                        color = MyStoreColors.AmberSoft,
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, MyStoreColors.WarningAmber.copy(alpha = 0.35f)),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
                             modifier = Modifier.padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                "يوجد فارق ناقص قدره ${AlgerianMoneyFormatter.formatDzd(shortfall)} — يجب تصنيفه:",
+                                "فارق ناقص قدره ${AlgerianMoneyFormatter.formatDzd(shortfall)} — يجب تصنيفه:",
                                 fontWeight = FontWeight.Bold,
-                                color = MyStoreColors.WarningAmber
+                                color = MyStoreColors.WarningAmber,
+                                style = MaterialTheme.typography.bodySmall
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 FilterChip(
@@ -106,28 +130,30 @@ fun DeliverySettlementDialog(
                                 DzdAmountField(
                                     value = concessionStr,
                                     onValueChange = { concessionStr = it },
-                                    label = "مبلغ التخفيض (والباقي كريدي: ${AlgerianMoneyFormatter.formatDzd(debt)})"
+                                    label = "التخفيض (والباقي كريدي: ${AlgerianMoneyFormatter.formatDzd(debt)})"
                                 )
                             }
                             if (concession > 0L) {
                                 Text(
                                     "تنبيه: يُسجَّل التخفيض (${AlgerianMoneyFormatter.formatDzd(concession)}) باسمك وتوقيتك في سجل المحل.",
-                                    style = MaterialTheme.typography.bodySmall,
+                                    style = MaterialTheme.typography.labelSmall,
                                     color = MyStoreColors.DangerRed,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontWeight = FontWeight.Bold
                                 )
                                 OutlinedTextField(
                                     value = concessionReason,
                                     onValueChange = { concessionReason = it },
                                     label = { Text("سبب التخفيض (إجباري)") },
+                                    shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 )
                             }
                             if (debt > 0L) {
                                 Text(
                                     "سيُفتح دين (كريدي) على ${order.customerName} بقيمة ${AlgerianMoneyFormatter.formatDzd(debt)}.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.SemiBold
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MyStoreColors.SlateInk
                                 )
                             }
                         }
@@ -138,6 +164,8 @@ fun DeliverySettlementDialog(
         confirmButton = {
             Button(
                 enabled = valid && !isSubmitting,
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = MyStoreColors.AtelierEmerald),
                 onClick = {
                     onConfirm(
                         DeliverOrderRequest(
@@ -149,7 +177,7 @@ fun DeliverySettlementDialog(
                     )
                 }
             ) {
-                Text(if (isSubmitting) "جارٍ الحفظ..." else "تأكيد التسليم")
+                Text(if (isSubmitting) "جارٍ الحفظ..." else "تأكيد التسليم", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
@@ -187,7 +215,15 @@ fun OrderCancellationDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("إلغاء الطلب #${order.orderNumber}", fontWeight = FontWeight.Bold) },
+        shape = RoundedCornerShape(24.dp),
+        containerColor = MyStoreColors.IvoryCard,
+        title = {
+            Text(
+                "إلغاء الطلب #${order.orderNumber}",
+                fontWeight = FontWeight.ExtraBold,
+                color = MyStoreColors.DangerRed
+            )
+        },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
@@ -197,13 +233,15 @@ fun OrderCancellationDialog(
                     value = reason,
                     onValueChange = { reason = it },
                     label = { Text("سبب الإلغاء (إجباري)") },
+                    shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
 
                 if (order.depositPaidDzd > 0L) {
                     Text(
                         "مصير العربون (${AlgerianMoneyFormatter.formatDzd(order.depositPaidDzd)}):",
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        color = MyStoreColors.SlateInk
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         FilterChip(
@@ -236,30 +274,53 @@ fun OrderCancellationDialog(
                         checked = tailoringCompleted,
                         onCheckedChange = { tailoringCompleted = it }
                     )
-                    Text("هل أُنجزت الخياطة فعلياً قبل الإلغاء؟")
+                    Text("هل أُنجزت الخياطة فعلياً قبل الإلغاء؟", style = MaterialTheme.typography.bodySmall)
                 }
 
                 if (fabricItems.isNotEmpty()) {
-                    Text("مصير القماش لكل عباية:", fontWeight = FontWeight.Bold)
+                    Text("مصير القماش لكل قطعة:", fontWeight = FontWeight.Bold, color = MyStoreColors.SlateInk)
                     fabricItems.forEach { item ->
                         val selected = fabricActions[item.id] ?: CancellationFabricAction.RETURN_TO_STOCK
-                        Text("${item.description} (${item.fabricName ?: ""})", style = MaterialTheme.typography.bodySmall)
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            FilterChip(
-                                selected = selected == CancellationFabricAction.RETURN_TO_STOCK,
-                                onClick = { fabricActions[item.id] = CancellationFabricAction.RETURN_TO_STOCK },
-                                label = { Text("للمخزون") }
-                            )
-                            FilterChip(
-                                selected = selected == CancellationFabricAction.SPOILED_CUT_LOSS,
-                                onClick = { fabricActions[item.id] = CancellationFabricAction.SPOILED_CUT_LOSS },
-                                label = { Text("تالف/مقصوص") }
-                            )
-                            FilterChip(
-                                selected = selected == CancellationFabricAction.CONVERTED_TO_READY_MADE,
-                                onClick = { fabricActions[item.id] = CancellationFabricAction.CONVERTED_TO_READY_MADE },
-                                label = { Text("تحويل لجاهز") }
-                            )
+                        val (kb, ki) = itemKindColors(item.itemKind)
+                        Surface(
+                            color = MyStoreColors.InputFill,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, MyStoreColors.WarmBorder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    ElfakherStatusBadge(item.itemKind.labelAr, kb, ki)
+                                    Text(
+                                        "${item.description} (${item.fabricName ?: ""})",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    FilterChip(
+                                        selected = selected == CancellationFabricAction.RETURN_TO_STOCK,
+                                        onClick = { fabricActions[item.id] = CancellationFabricAction.RETURN_TO_STOCK },
+                                        label = { Text("إرجاع", style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                    FilterChip(
+                                        selected = selected == CancellationFabricAction.SPOILED_CUT_LOSS,
+                                        onClick = { fabricActions[item.id] = CancellationFabricAction.SPOILED_CUT_LOSS },
+                                        label = { Text("تالف", style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                    FilterChip(
+                                        selected = selected == CancellationFabricAction.CONVERTED_TO_READY_MADE,
+                                        onClick = { fabricActions[item.id] = CancellationFabricAction.CONVERTED_TO_READY_MADE },
+                                        label = { Text("جاهزة", style = MaterialTheme.typography.labelSmall) }
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -267,9 +328,17 @@ fun OrderCancellationDialog(
         },
         confirmButton = {
             Button(
-                colors = ButtonDefaults.buttonColors(containerColor = MyStoreColors.DangerRed),
                 enabled = valid && !isSubmitting,
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = MyStoreColors.DangerRed),
                 onClick = {
+                    val disps = fabricItems.map { item ->
+                        CancelFabricDispositionRequest(
+                            orderItemId = item.id,
+                            action = fabricActions[item.id] ?: CancellationFabricAction.RETURN_TO_STOCK,
+                            readyMadeTitle = "عباية جاهزة محولة من طلب #${order.orderNumber}"
+                        )
+                    }
                     onConfirm(
                         CancelOrderRequest(
                             reason = reason.trim(),
@@ -278,18 +347,12 @@ fun OrderCancellationDialog(
                                 partialRefundStr.toLongOrNull() ?: 0L
                             } else null,
                             tailoringCompleted = tailoringCompleted,
-                            fabricDispositions = fabricItems.map { item ->
-                                CancelFabricDispositionRequest(
-                                    orderItemId = item.id,
-                                    action = fabricActions[item.id] ?: CancellationFabricAction.RETURN_TO_STOCK,
-                                    readyMadeTitle = item.description
-                                )
-                            }
+                            fabricDispositions = disps
                         )
                     )
                 }
             ) {
-                Text(if (isSubmitting) "جارٍ الإلغاء..." else "تأكيد الإلغاء")
+                Text(if (isSubmitting) "جارٍ الإلغاء..." else "تأكيد الإلغاء", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {

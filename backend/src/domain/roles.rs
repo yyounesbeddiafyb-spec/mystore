@@ -16,6 +16,16 @@ pub enum OrderType {
     CustomOrder,
     Bricole,
     TailoringOnly,
+    Mixed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[sqlx(type_name = "order_item_kind", rename_all = "SCREAMING_SNAKE_CASE")]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum OrderItemKind {
+    CustomShopFabric,
+    CustomerOwnFabric,
+    Bricole,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]

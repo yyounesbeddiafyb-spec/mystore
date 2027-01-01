@@ -1,6 +1,8 @@
 package dz.mystore.core.ui.theme
 
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -8,13 +10,34 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
 
 object MyStoreColors {
-    // Worker High-Speed Tactile Light Palette
-    val WorkerPrimary = Color(0xFF0F766E) // Deep Teal
-    val WorkerSecondary = Color(0xFF1D4ED8) // Royal Blue
-    val WorkerBackground = Color(0xFFF8FAFC)
-    val WorkerSurface = Color(0xFFFFFFFF)
+    // Elfakher Boutique Signature Tokens
+    val Obsidian = Color(0xFF0F172A)
+    val ObsidianElevated = Color(0xFF1E293B)
+    val WarmAlabaster = Color(0xFFF5F2EC)
+    val IvoryCard = Color(0xFFFFFFFF)
+    val WarmBorder = Color(0xFFE5DFD3)
+    val InputFill = Color(0xFFFAF8F4)
+    val ChampagneGold = Color(0xFFC59B43)
+    val ChampagneSoft = Color(0xFFFBF4E4)
+    val AtelierEmerald = Color(0xFF0F6354)
+    val EmeraldSoft = Color(0xFFE6F4F0)
+    val Sapphire = Color(0xFF1D4ED8)
+    val SapphireSoft = Color(0xFFEAF0FC)
+    val Plum = Color(0xFF7C3AED)
+    val PlumSoft = Color(0xFFF3ECFF)
+    val AmberSoft = Color(0xFFFEF3C7)
+    val RoseSoft = Color(0xFFFFE4E6)
+    val SlateInk = Color(0xFF0F172A)
+    val MutedInk = Color(0xFF64748B)
+
+    // Backwards-compatible aliases used across existing modules
+    val WorkerPrimary = AtelierEmerald
+    val WorkerSecondary = Sapphire
+    val WorkerBackground = WarmAlabaster
+    val WorkerSurface = IvoryCard
     val DangerRed = Color(0xFFDC2626)
     val WarningAmber = Color(0xFFD97706)
     val SuccessEmerald = Color(0xFF059669)
@@ -32,13 +55,26 @@ object MyStoreColors {
 }
 
 private val WorkerLightScheme = lightColorScheme(
-    primary = MyStoreColors.WorkerPrimary,
+    primary = MyStoreColors.AtelierEmerald,
     onPrimary = Color.White,
-    secondary = MyStoreColors.WorkerSecondary,
-    onSecondary = Color.White,
-    background = MyStoreColors.WorkerBackground,
-    surface = MyStoreColors.WorkerSurface,
-    error = MyStoreColors.DangerRed
+    primaryContainer = MyStoreColors.EmeraldSoft,
+    onPrimaryContainer = MyStoreColors.Obsidian,
+    secondary = MyStoreColors.ChampagneGold,
+    onSecondary = MyStoreColors.Obsidian,
+    secondaryContainer = MyStoreColors.ChampagneSoft,
+    onSecondaryContainer = MyStoreColors.Obsidian,
+    tertiary = MyStoreColors.Sapphire,
+    onTertiary = Color.White,
+    tertiaryContainer = MyStoreColors.SapphireSoft,
+    background = MyStoreColors.WarmAlabaster,
+    onBackground = MyStoreColors.SlateInk,
+    surface = MyStoreColors.IvoryCard,
+    onSurface = MyStoreColors.SlateInk,
+    surfaceVariant = MyStoreColors.InputFill,
+    onSurfaceVariant = MyStoreColors.MutedInk,
+    outline = MyStoreColors.WarmBorder,
+    error = MyStoreColors.DangerRed,
+    errorContainer = MyStoreColors.RoseSoft
 )
 
 private val AdminDarkScheme = darkColorScheme(
@@ -53,6 +89,13 @@ private val AdminDarkScheme = darkColorScheme(
     error = MyStoreColors.RoseGlow
 )
 
+private val ElfakherShapes = Shapes(
+    small = RoundedCornerShape(10.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(22.dp),
+    extraLarge = RoundedCornerShape(28.dp)
+)
+
 @Composable
 fun MyStoreTheme(
     isAdminGlassMode: Boolean = false,
@@ -61,6 +104,7 @@ fun MyStoreTheme(
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         MaterialTheme(
             colorScheme = if (isAdminGlassMode) AdminDarkScheme else WorkerLightScheme,
+            shapes = ElfakherShapes,
             content = content
         )
     }

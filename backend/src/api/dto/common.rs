@@ -5,7 +5,7 @@ use uuid::Uuid;
 use crate::domain::{
     measurements::{PositiveCm, StockCentimeters},
     money::{NonNegativeDzd, PositiveDzd},
-    roles::{CancellationFabricAction, OrderStatus, ReadyMadeStatus, UserRole},
+    roles::{CancellationFabricAction, OrderItemKind, OrderStatus, ReadyMadeStatus, UserRole},
 };
 
 // ============================================================================
@@ -149,6 +149,31 @@ pub struct CreateTailoringOnlyOrderRequest {
     pub customer_phone: Option<String>,
     pub description: Option<String>,
     pub total_amount_dzd: PositiveDzd,
+    #[serde(default)]
+    pub deposit_paid_dzd: NonNegativeDzd,
+    pub due_date: Option<NaiveDate>,
+    pub notes: Option<String>,
+}
+
+/// Unified Mixed Order item: combines `CUSTOM_SHOP_FABRIC`, `CUSTOMER_OWN_FABRIC`, and `BRICOLE`
+/// inside a single customer order with one deposit & one delivery settlement.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct UnifiedOrderItemInput {
+    pub item_kind: OrderItemKind,
+    pub description: String,
+    pub fabric_id: Option<Uuid>,
+    pub length_cm: Option<PositiveCm>,
+    #[serde(default)]
+    pub tailoring_price_dzd: NonNegativeDzd,
+    #[serde(default)]
+    pub measurements: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct CreateUnifiedOrderRequest {
+    pub customer_name: String,
+    pub customer_phone: Option<String>,
+    pub items: Vec<UnifiedOrderItemInput>,
     #[serde(default)]
     pub deposit_paid_dzd: NonNegativeDzd,
     pub due_date: Option<NaiveDate>,

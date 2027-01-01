@@ -10,7 +10,7 @@ use uuid::Uuid;
 use crate::api::dto::common::{
     AddOrderDepositRequest, CancelOrderRequest, CreateBricoleOrderRequest,
     CreateCustomOrderRequest, CreateFabricSaleRequest, CreateTailoringOnlyOrderRequest,
-    DeliverOrderRequest, OrdersQuery, UpdateOrderStatusRequest,
+    CreateUnifiedOrderRequest, DeliverOrderRequest, OrdersQuery, UpdateOrderStatusRequest,
 };
 use crate::auth::extractors::AuthenticatedUser;
 use crate::error::AppError;
@@ -104,6 +104,31 @@ pub async fn create_tailoring_only_order(
 
     let res =
         orders::create_tailoring_only_order_tx(gate.tx(), user.user_id, idem_key, &req).await?;
+    let (id, val) = serialize_order_for_role(res, user.is_admin())?;
+    gate.commit(StatusCode::CREATED, Some(id), val).await
+}
+
+pub async fn create_unified_order(
+    State(state): State<AppState>,
+    user: AuthenticatedUser,
+    IdempotencyKey(idem_key): IdempotencyKey,
+    Json(req): Json<CreateUnifiedOrderRequest>,
+) -> Result<Response, AppError> {
+    let mut gate = match begin_idempotent_tx(
+        &state.db,
+        user.user_id,
+        idem_key,
+        "POST",
+        "/api/v1/orders/unified",
+        &req,
+    )
+    .await?
+    {
+        IdempotentGate::Replayed(resp) => return Ok(resp),
+        IdempotentGate::Proceed(g) => g,
+    };
+
+    let res = orders::create_unified_order_tx(gate.tx(), user.user_id, idem_key, &req).await?;
     let (id, val) = serialize_order_for_role(res, user.is_admin())?;
     gate.commit(StatusCode::CREATED, Some(id), val).await
 }

@@ -55,6 +55,7 @@ pub fn build_router(state: AppState) -> Router {
             "/api/v1/orders/tailoring-only",
             post(orders::create_tailoring_only_order),
         )
+        .route("/api/v1/orders/unified", post(orders::create_unified_order))
         .route(
             "/api/v1/orders/fabric-sale",
             post(orders::create_fabric_sale),

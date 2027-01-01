@@ -2,7 +2,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::domain::roles::{OrderStatus, OrderType, ReadyMadeStatus};
+use crate::domain::roles::{OrderItemKind, OrderStatus, OrderType, ReadyMadeStatus};
 
 #[derive(Debug, Serialize)]
 pub struct AdminFabricDto {
@@ -24,6 +24,7 @@ pub struct AdminFabricDto {
 pub struct AdminOrderItemDto {
     pub id: Uuid,
     pub item_index: i16,
+    pub item_kind: OrderItemKind,
     pub description: String,
     pub fabric_id: Option<Uuid>,
     pub fabric_name: Option<String>,

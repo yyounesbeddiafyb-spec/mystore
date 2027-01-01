@@ -10,18 +10,26 @@ enum class UserRole {
 }
 
 @Serializable
-enum class OrderType {
-    @SerialName("CUSTOM_ORDER") CUSTOM_ORDER,
-    @SerialName("BRICOLE") BRICOLE,
-    @SerialName("TAILORING_ONLY") TAILORING_ONLY
+enum class OrderType(val labelAr: String) {
+    @SerialName("CUSTOM_ORDER") CUSTOM_ORDER("تفصيل (قماش المحل)"),
+    @SerialName("BRICOLE") BRICOLE("بريكول / تعديل"),
+    @SerialName("TAILORING_ONLY") TAILORING_ONLY("خياطة فقط"),
+    @SerialName("MIXED") MIXED("طلب شامل")
 }
 
 @Serializable
-enum class OrderStatus {
-    @SerialName("IN_PROGRESS") IN_PROGRESS,
-    @SerialName("READY_FOR_PICKUP") READY_FOR_PICKUP,
-    @SerialName("DELIVERED") DELIVERED,
-    @SerialName("CANCELLED") CANCELLED
+enum class OrderItemKind(val labelAr: String) {
+    @SerialName("CUSTOM_SHOP_FABRIC") CUSTOM_SHOP_FABRIC("قماش المحل"),
+    @SerialName("CUSTOMER_OWN_FABRIC") CUSTOMER_OWN_FABRIC("قماش الزبون"),
+    @SerialName("BRICOLE") BRICOLE("بريكول / تعديل")
+}
+
+@Serializable
+enum class OrderStatus(val labelAr: String) {
+    @SerialName("IN_PROGRESS") IN_PROGRESS("قيد التفصيل"),
+    @SerialName("READY_FOR_PICKUP") READY_FOR_PICKUP("جاهز للتسليم"),
+    @SerialName("DELIVERED") DELIVERED("تم التسليم"),
+    @SerialName("CANCELLED") CANCELLED("ملغى")
 }
 
 @Serializable
@@ -46,19 +54,19 @@ enum class CancellationFabricAction {
 }
 
 @Serializable
-enum class ReadyMadeStatus {
-    @SerialName("IN_STOCK") IN_STOCK,
-    @SerialName("SOLD") SOLD,
-    @SerialName("DAMAGED") DAMAGED
+enum class ReadyMadeStatus(val labelAr: String) {
+    @SerialName("IN_STOCK") IN_STOCK("متوفر"),
+    @SerialName("SOLD") SOLD("مُباع"),
+    @SerialName("DAMAGED") DAMAGED("تالف")
 }
 
 @Serializable
-enum class DebtStatus {
-    @SerialName("OPEN") OPEN,
-    @SerialName("PARTIALLY_PAID") PARTIALLY_PAID,
-    @SerialName("PAID") PAID,
-    @SerialName("WRITTEN_OFF") WRITTEN_OFF,
-    @SerialName("CANCELLED") CANCELLED
+enum class DebtStatus(val labelAr: String) {
+    @SerialName("OPEN") OPEN("مفتوح"),
+    @SerialName("PARTIALLY_PAID") PARTIALLY_PAID("مدفوع جزئياً"),
+    @SerialName("PAID") PAID("مسدّد"),
+    @SerialName("WRITTEN_OFF") WRITTEN_OFF("مشطوب"),
+    @SerialName("CANCELLED") CANCELLED("ملغى")
 }
 
 @Serializable

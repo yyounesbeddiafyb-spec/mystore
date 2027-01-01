@@ -123,6 +123,49 @@ fun AdminRootScreen(
         ) {
             Column(modifier = Modifier.fillMaxSize()) {
                 OfflineBanner(isOnline = isOnline)
+                Surface(
+                    onClick = onSwitchToWorkerOps,
+                    color = MyStoreColors.ChampagneGold.copy(alpha = 0.16f),
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        MyStoreColors.ChampagneGold.copy(alpha = 0.55f)
+                    ),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                Icons.Default.Storefront,
+                                contentDescription = null,
+                                tint = MyStoreColors.GoldAccent,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                "وضع البيع والعمال — افتح واجهة العامل للاستقبال والطلبات",
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Text(
+                            "دخول ◄",
+                            color = MyStoreColors.GoldAccent,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                }
                 if (state.bannerMessage != null) {
                     Surface(
                         color = if (state.isError) MyStoreColors.RoseGlow else MyStoreColors.EmeraldGlow,

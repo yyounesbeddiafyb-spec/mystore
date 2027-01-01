@@ -817,11 +817,11 @@ async fn full_14_step_financial_proof_and_adversarial_edge_cases(pool: PgPool) {
         let b_item_id: Uuid = sqlx::query_scalar(
             r#"
             INSERT INTO order_items (
-                order_id, item_index, description, fabric_id, fabric_name_snapshot,
+                order_id, item_index, item_kind, description, fabric_id, fabric_name_snapshot,
                 length_cm, fabric_purchase_price_snapshot_dzd, fabric_sale_price_snapshot_dzd,
                 fabric_cost_total_dzd, fabric_sale_total_dzd,
                 tailor_id, tailoring_price_dzd, shop_share_dzd, tailor_share_dzd
-            ) VALUES ($1, 1, 'تعديل أكمام', $2, 'كريب كوري', 50, 1100, 1600, 550, 800, $3, 700, 0, 700)
+            ) VALUES ($1, 1, 'BRICOLE', 'تعديل أكمام', $2, 'كريب كوري', 50, 1100, 1600, 550, 800, $3, 700, 0, 700)
             RETURNING id
             "#,
         )
@@ -919,9 +919,9 @@ async fn full_14_step_financial_proof_and_adversarial_edge_cases(pool: PgPool) {
         let o3_item_id: Uuid = sqlx::query_scalar(
             r#"
             INSERT INTO order_items (
-                order_id, item_index, description, tailor_id, tailoring_price_dzd,
+                order_id, item_index, item_kind, description, tailor_id, tailoring_price_dzd,
                 shop_share_mode_snapshot, shop_share_param_snapshot, shop_share_dzd, tailor_share_dzd
-            ) VALUES ($1, 1, 'خياطة عباية', $2, 4500, $3, 1000, 1000, 3500)
+            ) VALUES ($1, 1, 'CUSTOMER_OWN_FABRIC', 'خياطة عباية', $2, 4500, $3, 1000, 1000, 3500)
             RETURNING id
             "#,
         )
@@ -1406,7 +1406,7 @@ async fn full_14_step_financial_proof_and_adversarial_edge_cases(pool: PgPool) {
         .unwrap();
 
         let oi_c3: Uuid = sqlx::query_scalar(
-            "INSERT INTO order_items (order_id, item_index, description, tailor_id, tailoring_price_dzd, shop_share_mode_snapshot, shop_share_param_snapshot, shop_share_dzd, tailor_share_dzd) VALUES ($1, 1, 'خياطة', $2, 4500, 'FIXED_DZD', 1000, 1000, 3500) RETURNING id",
+            "INSERT INTO order_items (order_id, item_index, item_kind, description, tailor_id, tailoring_price_dzd, shop_share_mode_snapshot, shop_share_param_snapshot, shop_share_dzd, tailor_share_dzd) VALUES ($1, 1, 'CUSTOMER_OWN_FABRIC', 'خياطة', $2, 4500, 'FIXED_DZD', 1000, 1000, 3500) RETURNING id",
         )
         .bind(o_c3)
         .bind(tailor_id)

@@ -6,7 +6,8 @@ use crate::api::dto::{
     admin::{AdminOrderDto, AdminOrderItemDto},
     common::{
         AddOrderDepositRequest, CreateBricoleOrderRequest, CreateCustomOrderRequest,
-        CreateTailoringOnlyOrderRequest, OrdersQuery, UpdateOrderStatusRequest,
+        CreateTailoringOnlyOrderRequest, CreateUnifiedOrderRequest, OrdersQuery,
+        UpdateOrderStatusRequest,
     },
     worker::{WorkerOrderDto, WorkerOrderItemDto},
 };
@@ -19,7 +20,7 @@ use crate::domain::{
     money::{BasisPoints, NonNegativeDzd},
     pricing::{TailoringCutRule, split_tailoring_only_amount},
     roles::{
-        FabricMovementType, JournalEventType, OrderStatus, OrderType, PaymentKind,
+        FabricMovementType, JournalEventType, OrderItemKind, OrderStatus, OrderType, PaymentKind,
         TailorLedgerType, TailoringShareMode,
     },
     state_machine::{can_add_order_deposit, can_transition_order},
@@ -60,6 +61,7 @@ pub struct OrderItemRow {
     pub id: Uuid,
     pub order_id: Uuid,
     pub item_index: i16,
+    pub item_kind: OrderItemKind,
     pub description: String,
     pub fabric_id: Option<Uuid>,
     pub fabric_name_snapshot: Option<String>,
@@ -107,6 +109,7 @@ impl OrderWithItems {
                 .map(|i| WorkerOrderItemDto {
                     id: i.id,
                     item_index: i.item_index,
+                    item_kind: i.item_kind,
                     description: i.description,
                     fabric_id: i.fabric_id,
                     fabric_name: i.fabric_name_snapshot,
@@ -153,6 +156,7 @@ impl OrderWithItems {
                 .map(|i| AdminOrderItemDto {
                     id: i.id,
                     item_index: i.item_index,
+                    item_kind: i.item_kind,
                     description: i.description,
                     fabric_id: i.fabric_id,
                     fabric_name: i.fabric_name_snapshot,
@@ -198,7 +202,7 @@ pub async fn fetch_order_with_items_tx(
 
     let items: Vec<OrderItemRow> = sqlx::query_as(
         r#"
-        SELECT id, order_id, item_index, description, fabric_id, fabric_name_snapshot,
+        SELECT id, order_id, item_index, item_kind, description, fabric_id, fabric_name_snapshot,
                length_cm, fabric_purchase_price_snapshot_dzd, fabric_sale_price_snapshot_dzd,
                fabric_cost_total_dzd, fabric_sale_total_dzd, tailor_id,
                tailoring_price_dzd, shop_share_dzd, tailor_share_dzd, wip_tailoring_cost_dzd
@@ -263,7 +267,7 @@ pub async fn list_orders_with_items(
     for order in orders {
         let items: Vec<OrderItemRow> = sqlx::query_as(
             r#"
-            SELECT id, order_id, item_index, description, fabric_id, fabric_name_snapshot,
+            SELECT id, order_id, item_index, item_kind, description, fabric_id, fabric_name_snapshot,
                    length_cm, fabric_purchase_price_snapshot_dzd, fabric_sale_price_snapshot_dzd,
                    fabric_cost_total_dzd, fabric_sale_total_dzd, tailor_id,
                    tailoring_price_dzd, shop_share_dzd, tailor_share_dzd, wip_tailoring_cost_dzd
@@ -375,13 +379,13 @@ pub async fn create_custom_order_tx(
         sqlx::query(
             r#"
             INSERT INTO order_items (
-                order_id, item_index, description, measurements,
+                order_id, item_index, item_kind, description, measurements,
                 fabric_id, fabric_name_snapshot, length_cm,
                 fabric_purchase_price_snapshot_dzd, fabric_sale_price_snapshot_dzd,
                 fabric_cost_total_dzd, fabric_sale_total_dzd,
                 tailor_id, tailoring_price_dzd, shop_share_dzd, tailor_share_dzd
             )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 0, $13)
+            VALUES ($1, $2, 'CUSTOM_SHOP_FABRIC', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 0, $13)
             "#,
         )
         .bind(order_id)
@@ -716,9 +720,9 @@ async fn insert_bricole_items(
         let id: Uuid = sqlx::query_scalar(
             r#"
             INSERT INTO order_items (
-                order_id, item_index, description, tailor_id,
+                order_id, item_index, item_kind, description, tailor_id,
                 tailoring_price_dzd, shop_share_dzd, tailor_share_dzd
-            ) VALUES ($1, 1, $2, $3, $4, 0, $4)
+            ) VALUES ($1, 1, 'BRICOLE', $2, $3, $4, 0, $4)
             RETURNING id
             "#,
         )
@@ -745,13 +749,13 @@ async fn insert_bricole_items(
         let id: Uuid = sqlx::query_scalar(
             r#"
             INSERT INTO order_items (
-                order_id, item_index, description,
+                order_id, item_index, item_kind, description,
                 fabric_id, fabric_name_snapshot, length_cm,
                 fabric_purchase_price_snapshot_dzd, fabric_sale_price_snapshot_dzd,
                 fabric_cost_total_dzd, fabric_sale_total_dzd,
                 tailor_id, tailoring_price_dzd, shop_share_dzd, tailor_share_dzd
             )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 0, $12)
+            VALUES ($1, $2, 'BRICOLE', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 0, $12)
             RETURNING id
             "#,
         )
@@ -861,10 +865,10 @@ pub async fn create_tailoring_only_order_tx(
     sqlx::query(
         r#"
         INSERT INTO order_items (
-            order_id, item_index, description, tailor_id, tailoring_price_dzd,
+            order_id, item_index, item_kind, description, tailor_id, tailoring_price_dzd,
             shop_share_mode_snapshot, shop_share_param_snapshot, shop_share_dzd, tailor_share_dzd
         )
-        VALUES ($1, 1, $2, $3, $4, $5, $6, $7, $8)
+        VALUES ($1, 1, 'CUSTOMER_OWN_FABRIC', $2, $3, $4, $5, $6, $7, $8)
         "#,
     )
     .bind(order_id)
@@ -919,6 +923,367 @@ pub async fn create_tailoring_only_order_tx(
         None,
         None,
         Some(serde_json::json!({
+            "total_amount_dzd": total_amount,
+            "deposit_paid_dzd": deposit
+        })),
+    )
+    .await?;
+
+    fetch_order_with_items_tx(tx, order_id).await
+}
+
+/// Unified Mixed Order (`CUSTOM_SHOP_FABRIC` + `CUSTOMER_OWN_FABRIC` + `BRICOLE` in ONE order):
+/// - Deducts all shop fabrics in a single sorted Zero-Drift MWAC lock batch (`1210 -> 1230 WIP`).
+/// - Applies the hidden Case 3 shop cut independently per `CUSTOMER_OWN_FABRIC` item.
+/// - Derives header `order_type` automatically (`MIXED` whenever 2+ kinds are combined).
+/// - Posts a single deposit (`1010 -> 2100`) and delivers with per-item revenue split (`4020/4025/4030`).
+pub async fn create_unified_order_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    actor_user_id: Uuid,
+    idempotency_key: Uuid,
+    req: &CreateUnifiedOrderRequest,
+) -> Result<OrderWithItems, AppError> {
+    if req.items.is_empty() {
+        return Err(AppError::validation(
+            "يجب إضافة قطعة واحدة على الأقل داخل الطلب",
+        ));
+    }
+
+    // 1. Validate every line item against its item_kind & collect fabric demands
+    let mut demands: Vec<(Uuid, PositiveCm)> = Vec::new();
+    let mut demand_idx_for_item: Vec<Option<usize>> = Vec::with_capacity(req.items.len());
+    let mut has_custom = false;
+    let mut has_own_fabric = false;
+    let mut has_bricole = false;
+
+    for (idx, item) in req.items.iter().enumerate() {
+        let line_no = idx + 1;
+        if item.description.trim().chars().count() < 2 {
+            return Err(AppError::validation(format!(
+                "وصف القطعة #{line_no} يجب أن يحتوي على حرفين على الأقل"
+            )));
+        }
+
+        match item.item_kind {
+            OrderItemKind::CustomShopFabric => {
+                has_custom = true;
+                let (fid, len) = match (item.fabric_id, item.length_cm) {
+                    (Some(f), Some(l)) => (f, l),
+                    _ => {
+                        return Err(AppError::validation(format!(
+                            "القطعة #{line_no} (قماش المحل) تتطلب اختيار القماش وتحديد الأمتار"
+                        )));
+                    }
+                };
+                let d_idx = demands.len();
+                demands.push((fid, len));
+                demand_idx_for_item.push(Some(d_idx));
+            }
+            OrderItemKind::CustomerOwnFabric => {
+                has_own_fabric = true;
+                if item.fabric_id.is_some() || item.length_cm.is_some() {
+                    return Err(AppError::validation(format!(
+                        "القطعة #{line_no} (قماش الزبون) لا تخصم قماشاً من مخزون المحل"
+                    )));
+                }
+                if item.tailoring_price_dzd.as_i64() <= 0 {
+                    return Err(AppError::validation(format!(
+                        "القطعة #{line_no} (قماش الزبون) تتطلب سعر خياطة أكبر من الصفر"
+                    )));
+                }
+                demand_idx_for_item.push(None);
+            }
+            OrderItemKind::Bricole => {
+                has_bricole = true;
+                match (item.fabric_id, item.length_cm) {
+                    (Some(f), Some(l)) => {
+                        let d_idx = demands.len();
+                        demands.push((f, l));
+                        demand_idx_for_item.push(Some(d_idx));
+                    }
+                    (None, None) => {
+                        if item.tailoring_price_dzd.as_i64() <= 0 {
+                            return Err(AppError::validation(format!(
+                                "البريكول #{line_no} يجب أن يحتوي على تكلفة عمل أو قطعة قماش"
+                            )));
+                        }
+                        demand_idx_for_item.push(None);
+                    }
+                    _ => {
+                        return Err(AppError::validation(format!(
+                            "البريكول #{line_no}: يجب تحديد القماش والأمتار معاً أو تركهما فارغين"
+                        )));
+                    }
+                }
+            }
+        }
+    }
+
+    let (customer_id, cust_name, cust_phone) =
+        find_or_create_customer(tx, &req.customer_name, req.customer_phone.as_deref()).await?;
+    let tailor_id = get_default_tailor_id(tx).await?;
+
+    // 2. Load hidden Case 3 shop cut rule if any CUSTOMER_OWN_FABRIC item exists
+    let cut_rule_opt: Option<(TailoringShareMode, TailoringCutRule, i32)> = if has_own_fabric {
+        let (share_mode, fixed_dzd, share_bps): (TailoringShareMode, i64, i32) = sqlx::query_as(
+            r#"
+            SELECT tailoring_only_share_mode, tailoring_only_share_fixed_dzd, tailoring_only_share_bps
+            FROM shop_settings WHERE id = 1
+            "#,
+        )
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(AppError::from_db_err)?;
+
+        let (rule, param_snapshot) = match share_mode {
+            TailoringShareMode::FixedDzd => (
+                TailoringCutRule::FixedDzd(
+                    NonNegativeDzd::new(fixed_dzd).map_err(AppError::validation)?,
+                ),
+                i32::try_from(fixed_dzd).unwrap_or(i32::MAX),
+            ),
+            TailoringShareMode::PercentageBps => (
+                TailoringCutRule::PercentageBps(
+                    BasisPoints::new(share_bps).map_err(AppError::validation)?,
+                ),
+                share_bps,
+            ),
+        };
+        Some((share_mode, rule, param_snapshot))
+    } else {
+        None
+    };
+
+    // 3. Deduct all shop fabrics in ONE sorted atomic batch (prevents deadlocks & 1-DZD drift)
+    let deducted = if demands.is_empty() {
+        Vec::new()
+    } else {
+        lock_and_deduct_fabrics_mwac(tx, &demands).await?
+    };
+
+    // 4. Compute exact integer totals & per-item hidden shop cuts
+    let mut fabric_total: i64 = 0;
+    let mut tailoring_total: i64 = 0;
+    let mut shop_share_total: i64 = 0;
+    let mut tailor_share_total: i64 = 0;
+    let mut fabric_cogs_total: i64 = 0;
+    let mut item_splits: Vec<(Option<TailoringShareMode>, Option<i32>, i64, i64)> =
+        Vec::with_capacity(req.items.len());
+
+    for (idx, item) in req.items.iter().enumerate() {
+        if let Some(d_idx) = demand_idx_for_item[idx] {
+            let d = &deducted[d_idx];
+            fabric_total = fabric_total
+                .checked_add(d.fabric_sale_total_dzd.as_i64())
+                .ok_or_else(|| AppError::validation("Overflow في إجمالي القماش"))?;
+            fabric_cogs_total = fabric_cogs_total
+                .checked_add(d.fabric_cogs_dzd.as_i64())
+                .ok_or_else(|| AppError::validation("Overflow في تكلفة القماش"))?;
+        }
+
+        let tail_amt = item.tailoring_price_dzd.as_i64();
+        tailoring_total = tailoring_total
+            .checked_add(tail_amt)
+            .ok_or_else(|| AppError::validation("Overflow في إجمالي الخياطة"))?;
+
+        if item.item_kind == OrderItemKind::CustomerOwnFabric {
+            let (mode, rule, param_snap) =
+                cut_rule_opt.expect("cut_rule_opt loaded when has_own_fabric is true");
+            let (shop_s, tailor_s) = split_tailoring_only_amount(item.tailoring_price_dzd, rule)
+                .map_err(AppError::validation)?;
+            let s_val = shop_s.as_i64();
+            let t_val = tailor_s.as_i64();
+            shop_share_total = shop_share_total
+                .checked_add(s_val)
+                .ok_or_else(|| AppError::validation("Overflow في حصة المحل"))?;
+            tailor_share_total = tailor_share_total
+                .checked_add(t_val)
+                .ok_or_else(|| AppError::validation("Overflow في حصة الخياطة"))?;
+            item_splits.push((Some(mode), Some(param_snap), s_val, t_val));
+        } else {
+            tailor_share_total = tailor_share_total
+                .checked_add(tail_amt)
+                .ok_or_else(|| AppError::validation("Overflow في حصة الخياطة"))?;
+            item_splits.push((None, None, 0, tail_amt));
+        }
+    }
+
+    let total_amount = fabric_total
+        .checked_add(tailoring_total)
+        .ok_or_else(|| AppError::validation("Overflow في الإجمالي"))?;
+    if total_amount <= 0 {
+        return Err(AppError::validation(
+            "إجمالي الطلب يجب أن يكون أكبر من الصفر",
+        ));
+    }
+
+    let deposit = req.deposit_paid_dzd.as_i64();
+    if deposit > total_amount {
+        return Err(AppError::validation(
+            "العربون لا يمكن أن يتجاوز إجمالي الطلب",
+        ));
+    }
+
+    let kinds_count = u8::from(has_custom) + u8::from(has_own_fabric) + u8::from(has_bricole);
+    let header_order_type = if kinds_count > 1 {
+        OrderType::Mixed
+    } else if has_custom {
+        OrderType::CustomOrder
+    } else if has_own_fabric {
+        OrderType::TailoringOnly
+    } else {
+        OrderType::Bricole
+    };
+
+    let order_id: Uuid = sqlx::query_scalar(
+        r#"
+        INSERT INTO orders (
+            order_type, status, customer_id, customer_name_snapshot, customer_phone_snapshot,
+            fabric_total_dzd, tailoring_total_dzd, total_amount_dzd,
+            shop_share_total_dzd, tailor_share_total_dzd, deposit_paid_dzd,
+            due_date, notes, created_by_user_id
+        )
+        VALUES ($1, 'IN_PROGRESS', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+        RETURNING id
+        "#,
+    )
+    .bind(header_order_type)
+    .bind(customer_id)
+    .bind(&cust_name)
+    .bind(&cust_phone)
+    .bind(fabric_total)
+    .bind(tailoring_total)
+    .bind(total_amount)
+    .bind(shop_share_total)
+    .bind(tailor_share_total)
+    .bind(deposit)
+    .bind(req.due_date)
+    .bind(req.notes.as_deref())
+    .bind(actor_user_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(AppError::from_db_err)?;
+
+    for (idx, item) in req.items.iter().enumerate() {
+        let item_index =
+            i16::try_from(idx + 1).map_err(|_| AppError::validation("عدد البنود كبير"))?;
+        let measurements = item
+            .measurements
+            .clone()
+            .unwrap_or_else(|| serde_json::json!({}));
+        let (mode_snap, param_snap, shop_s, tailor_s) = item_splits[idx];
+
+        let (fid, fname, len_cm, buy_snap, sell_snap, cost_tot, sale_tot) =
+            if let Some(d_idx) = demand_idx_for_item[idx] {
+                let d = &deducted[d_idx];
+                (
+                    Some(d.fabric_id),
+                    Some(d.fabric_name.as_str()),
+                    d.length_cm.as_i32(),
+                    d.purchase_price_per_meter_dzd.as_i64(),
+                    d.sale_price_per_meter_dzd.as_i64(),
+                    d.fabric_cogs_dzd.as_i64(),
+                    d.fabric_sale_total_dzd.as_i64(),
+                )
+            } else {
+                (None, None, 0, 0, 0, 0, 0)
+            };
+
+        sqlx::query(
+            r#"
+            INSERT INTO order_items (
+                order_id, item_index, item_kind, description, measurements,
+                fabric_id, fabric_name_snapshot, length_cm,
+                fabric_purchase_price_snapshot_dzd, fabric_sale_price_snapshot_dzd,
+                fabric_cost_total_dzd, fabric_sale_total_dzd,
+                tailor_id, tailoring_price_dzd,
+                shop_share_mode_snapshot, shop_share_param_snapshot, shop_share_dzd, tailor_share_dzd
+            )
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+            "#,
+        )
+        .bind(order_id)
+        .bind(item_index)
+        .bind(item.item_kind)
+        .bind(item.description.trim())
+        .bind(measurements)
+        .bind(fid)
+        .bind(fname)
+        .bind(len_cm)
+        .bind(buy_snap)
+        .bind(sell_snap)
+        .bind(cost_tot)
+        .bind(sale_tot)
+        .bind(tailor_id)
+        .bind(item.tailoring_price_dzd.as_i64())
+        .bind(mode_snap)
+        .bind(param_snap)
+        .bind(shop_s)
+        .bind(tailor_s)
+        .execute(&mut **tx)
+        .await
+        .map_err(AppError::from_db_err)?;
+    }
+
+    let jb = JournalEntryBuilder::new(
+        JournalEventType::OrderCreatedDeposit,
+        format!("إنشاء طلب شامل للزبون {cust_name}"),
+        "ORDER",
+        Some(order_id),
+        actor_user_id,
+        Some(idempotency_key),
+    )
+    .debit(coa::CASHBOX, deposit, Some("عربون طلب شامل"))
+    .credit(coa::DEFERRED_DEPOSITS, deposit, None)
+    .debit(coa::WIP_FABRIC, fabric_cogs_total, Some("قماش محجوز للطلب الشامل"))
+    .credit(coa::FABRIC_INVENTORY, fabric_cogs_total, None);
+
+    if !jb.is_empty() {
+        let je_id = jb.post(tx).await?;
+        if !deducted.is_empty() {
+            record_deducted_fabric_movements(
+                tx,
+                &deducted,
+                FabricMovementType::OrderAllocation,
+                "ORDER",
+                Some(order_id),
+                je_id,
+                actor_user_id,
+            )
+            .await?;
+        }
+        if deposit > 0 {
+            sqlx::query(
+                r#"
+                INSERT INTO payment_records (
+                    payment_kind, direction, amount_dzd, order_id, journal_entry_id, created_by_user_id
+                ) VALUES ($1, 'IN', $2, $3, $4, $5)
+                "#,
+            )
+            .bind(PaymentKind::Deposit)
+            .bind(deposit)
+            .bind(order_id)
+            .bind(je_id)
+            .bind(actor_user_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(AppError::from_db_err)?;
+        }
+    }
+
+    record_audit_log(
+        tx,
+        Some(actor_user_id),
+        "UNIFIED_ORDER_CREATED",
+        "ORDER",
+        Some(order_id),
+        None,
+        None,
+        Some(serde_json::json!({
+            "order_type": header_order_type,
+            "items_count": req.items.len(),
+            "fabric_total_dzd": fabric_total,
+            "tailoring_total_dzd": tailoring_total,
             "total_amount_dzd": total_amount,
             "deposit_paid_dzd": deposit
         })),

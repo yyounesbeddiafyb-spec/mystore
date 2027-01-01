@@ -49,6 +49,12 @@ interface MyStoreApi {
         @Body req: CreateTailoringOnlyRequest
     ): Response<WorkerOrderDto>
 
+    @POST("api/v1/orders/unified")
+    suspend fun createUnifiedOrder(
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body req: CreateUnifiedOrderRequest
+    ): Response<WorkerOrderDto>
+
     @POST("api/v1/orders/fabric-sale")
     suspend fun createFabricSale(
         @Header("Idempotency-Key") idempotencyKey: String,
