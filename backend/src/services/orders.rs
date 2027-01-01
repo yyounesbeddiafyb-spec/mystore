@@ -402,12 +402,21 @@ pub async fn recompute_order_status_tx(
         OrderStatus::InProgress
     };
 
-    sqlx::query("UPDATE orders SET status = $2, updated_at = NOW() WHERE id = $1")
-        .bind(order_id)
-        .bind(next_status)
-        .execute(&mut **tx)
-        .await
-        .map_err(AppError::from_db_err)?;
+    let current_status: OrderStatus =
+        sqlx::query_scalar("SELECT status FROM orders WHERE id = $1")
+            .bind(order_id)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(AppError::from_db_err)?;
+
+    if next_status != current_status {
+        sqlx::query("UPDATE orders SET status = $2, updated_at = NOW() WHERE id = $1")
+            .bind(order_id)
+            .bind(next_status)
+            .execute(&mut **tx)
+            .await
+            .map_err(AppError::from_db_err)?;
+    }
 
     Ok(next_status)
 }

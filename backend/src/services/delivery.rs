@@ -189,41 +189,28 @@ pub async fn deliver_order_items_tx(
         .filter(|s| !s.is_empty())
         .map(ToString::to_string);
 
-    if concession > 0 {
-        if clean_concession_reason
-            .as_deref()
-            .map(|s| s.chars().count())
-            .unwrap_or(0)
-            < 3
-        {
-            return Err(AppError::validation(
-                "سبب التخفيض عند التسليم إجباري (3 أحرف على الأقل)",
-            ));
-        }
+    if concession > 0 && actor_role == UserRole::Worker {
+        let cap_bps_opt: Option<i32> =
+            sqlx::query_scalar("SELECT max_worker_concession_bps FROM shop_settings WHERE id = 1")
+                .fetch_one(&mut **tx)
+                .await
+                .map_err(AppError::from_db_err)?;
 
-        if actor_role == UserRole::Worker {
-            let cap_bps_opt: Option<i32> =
-                sqlx::query_scalar("SELECT max_worker_concession_bps FROM shop_settings WHERE id = 1")
-                    .fetch_one(&mut **tx)
-                    .await
-                    .map_err(AppError::from_db_err)?;
-
-            if let Some(cap_bps) = cap_bps_opt {
-                // Anti-Oracle: strictly tied to public selected_total, NEVER shop_share_dzd!
-                let max_allowed = calc_max_worker_concession_dzd(
-                    NonNegativeDzd::new(selected_total).map_err(AppError::validation)?,
-                    BasisPoints::new(cap_bps).map_err(AppError::validation)?,
-                )
-                .map_err(AppError::validation)?
-                .as_i64();
-                if concession > max_allowed {
-                    return Err(AppError::Unprocessable {
-                        code: "CONCESSION_LIMIT_EXCEEDED",
-                        message: format!(
-                            "التخفيض المطلوب ({concession} دج) يتجاوز الحد الأقصى المسموح للعامل ({max_allowed} دج)"
-                        ),
-                    });
-                }
+        if let Some(cap_bps) = cap_bps_opt {
+            // Anti-Oracle: strictly tied to public selected_total, NEVER shop_share_dzd!
+            let max_allowed = calc_max_worker_concession_dzd(
+                NonNegativeDzd::new(selected_total).map_err(AppError::validation)?,
+                BasisPoints::new(cap_bps).map_err(AppError::validation)?,
+            )
+            .map_err(AppError::validation)?
+            .as_i64();
+            if concession > max_allowed {
+                return Err(AppError::Unprocessable {
+                    code: "CONCESSION_LIMIT_EXCEEDED",
+                    message: format!(
+                        "التخفيض المطلوب ({concession} دج) يتجاوز الحد الأقصى المسموح للعامل ({max_allowed} دج)"
+                    ),
+                });
             }
         }
     }

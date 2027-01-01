@@ -106,8 +106,7 @@ fun DeliverySettlementDialog(
 
     val valid = selectedItems.isNotEmpty() &&
         cashWithinBounds &&
-        settlementExact &&
-        (concession == 0L || concessionReason.trim().length >= 3)
+        settlementExact
 
     val holdDateIso: String? = remember(holdDaysChoice, isPartial) {
         if (!isPartial || holdDaysChoice == null) null
@@ -410,7 +409,7 @@ fun DeliverySettlementDialog(
                                 OutlinedTextField(
                                     value = concessionReason,
                                     onValueChange = { concessionReason = it },
-                                    label = { Text("سبب التخفيض (إجباري)") },
+                                    label = { Text("سبب التخفيض (اختياري)") },
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 )
@@ -439,7 +438,7 @@ fun DeliverySettlementDialog(
                             itemIds = selectedItems.map { it.id },
                             deliveryCashPaidDzd = cash,
                             deliveryConcessionDzd = concession,
-                            concessionReason = concessionReason.trim().takeIf { concession > 0L },
+                            concessionReason = concessionReason.trim().takeIf { concession > 0L && it.isNotEmpty() },
                             debtCreatedDzd = debt,
                             holdUntilDate = holdDateIso
                         )

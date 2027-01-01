@@ -495,3 +495,265 @@ async fn per_item_ready_alterations_partial_delivery_layaway_and_remaining_cance
     assert_eq!(account_balance(&pool, 2100).await, 0);
     assert_all_9_integrity_zero(&pool, "After cancelling remaining held item on partial order").await;
 }
+
+#[sqlx::test(migrations = "./migrations")]
+async fn single_item_ready_alteration_post_delivery_alteration_and_optional_concession_reason(
+    pool: PgPool,
+) {
+    let (app, state) = build_test_app(pool.clone()).await;
+
+    bootstrap_first_admin(
+        &pool,
+        &state.password,
+        "admin_fix10",
+        "مدير الفاخر",
+        "StrongAdmin#2027".to_string(),
+    )
+    .await
+    .unwrap();
+
+    let (st, admin_login) = send_json(
+        &app,
+        Method::POST,
+        "/api/v1/auth/login",
+        None,
+        None,
+        Some(json!({ "username": "admin_fix10", "password": "StrongAdmin#2027" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let admin_tok = admin_login["access_token"].as_str().unwrap().to_string();
+
+    let (st, _) = send_json(
+        &app,
+        Method::POST,
+        "/api/v1/admin/users",
+        Some(&admin_tok),
+        Some(Uuid::now_v7()),
+        Some(json!({
+            "username": "worker_fix10",
+            "full_name": "عامل المحل",
+            "password": "WorkerPass#2027",
+            "role": "WORKER"
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED);
+
+    let (st, worker_login) = send_json(
+        &app,
+        Method::POST,
+        "/api/v1/auth/login",
+        None,
+        None,
+        Some(json!({ "username": "worker_fix10", "password": "WorkerPass#2027" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    let worker_tok = worker_login["access_token"].as_str().unwrap().to_string();
+
+    let (st, fabric) = send_json(
+        &app,
+        Method::POST,
+        "/api/v1/admin/fabrics",
+        Some(&admin_tok),
+        Some(Uuid::now_v7()),
+        Some(json!({
+            "name": "كريب كوري",
+            "color": "أسود",
+            "purchase_price_per_meter_dzd": 1000,
+            "sale_price_per_meter_dzd": 1500,
+            "initial_available_cm": 1000,
+            "pay_from_cashbox": false
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED);
+    let fabric_id = Uuid::parse_str(fabric["id"].as_str().unwrap()).unwrap();
+
+    // 1. Single-piece custom order (2m * 1500 = 3000 fabric + 4000 tailoring = 7000 total, deposit 3500)
+    let (st, created) = send_json(
+        &app,
+        Method::POST,
+        "/api/v1/orders/custom",
+        Some(&worker_tok),
+        Some(Uuid::now_v7()),
+        Some(json!({
+            "customer_name": "younes",
+            "customer_phone": "0540107528",
+            "deposit_paid_dzd": 3500,
+            "items": [
+                {
+                    "description": "عباية تفصيل",
+                    "fabric_id": fabric_id,
+                    "length_cm": 200,
+                    "tailoring_price_dzd": 4000
+                }
+            ]
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED, "Custom order failed: {created}");
+    let order_id = Uuid::parse_str(created["id"].as_str().unwrap()).unwrap();
+    let item_id = Uuid::parse_str(created["items"][0]["id"].as_str().unwrap()).unwrap();
+
+    // Mark READY_FOR_PICKUP
+    let (st, ready_ord) = send_json(
+        &app,
+        Method::PATCH,
+        &format!("/api/v1/orders/{order_id}/status"),
+        Some(&worker_tok),
+        Some(Uuid::now_v7()),
+        Some(json!({ "status": "READY_FOR_PICKUP" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "Mark READY failed: {ready_ord}");
+    assert_eq!(ready_ord["status"], "READY_FOR_PICKUP");
+    assert_eq!(account_balance(&pool, 1235).await, 4000);
+
+    // Direct SQL revert without any IN_ALTERATION item MUST still be rejected by trigger!
+    let illegal_revert = sqlx::query("UPDATE orders SET status = 'IN_PROGRESS' WHERE id = $1")
+        .bind(order_id)
+        .execute(&pool)
+        .await
+        .unwrap_err();
+    assert!(
+        illegal_revert.to_string().contains("INVALID_ORDER_TRANSITION"),
+        "Expected INVALID_ORDER_TRANSITION without alteration item, got: {illegal_revert}"
+    );
+
+    // 2. Alteration on READY_FOR_PICKUP 1-piece order MUST succeed & revert order to IN_PROGRESS!
+    let (st, alt_ord) = send_json(
+        &app,
+        Method::POST,
+        &format!("/api/v1/orders/{order_id}/items/{item_id}/alteration"),
+        Some(&worker_tok),
+        Some(Uuid::now_v7()),
+        Some(json!({ "reason": "تقصير الطول" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "Alteration from READY_FOR_PICKUP failed: {alt_ord}");
+    assert_eq!(alt_ord["status"], "IN_PROGRESS");
+    assert_eq!(alt_ord["items"][0]["item_status"], "IN_ALTERATION");
+    assert_eq!(alt_ord["items"][0]["alteration_count"], 1);
+    assert_eq!(account_balance(&pool, 1235).await, 4000);
+    assert_all_9_integrity_zero(&pool, "After 1-piece alteration from READY_FOR_PICKUP").await;
+
+    // Finish alteration -> READY_FOR_PICKUP again with ZERO duplicate WIP accrual
+    let (st, back_ready) = send_json(
+        &app,
+        Method::POST,
+        &format!("/api/v1/orders/{order_id}/items/{item_id}/ready"),
+        Some(&worker_tok),
+        Some(Uuid::now_v7()),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "Finish alteration failed: {back_ready}");
+    assert_eq!(back_ready["status"], "READY_FOR_PICKUP");
+    assert_eq!(back_ready["items"][0]["item_status"], "READY");
+    assert_eq!(account_balance(&pool, 1235).await, 4000);
+
+    // 3. Deliver with concession 500 DZD and NO concession_reason (omitted/null)!
+    let (st, delivered) = send_json(
+        &app,
+        Method::POST,
+        &format!("/api/v1/orders/{order_id}/deliver"),
+        Some(&worker_tok),
+        Some(Uuid::now_v7()),
+        Some(json!({
+            "delivery_cash_paid_dzd": 3000,
+            "delivery_concession_dzd": 500,
+            "debt_created_dzd": 0
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "Delivery without concession_reason failed: {delivered}");
+    assert_eq!(delivered["status"], "DELIVERED");
+    assert_eq!(delivered["delivery_concession_dzd"], 500);
+    assert_eq!(account_balance(&pool, 4090).await, 500);
+    assert_eq!(account_balance(&pool, 1010).await, 6500);
+
+    // Audit fields concession_by_user_id & concession_at MUST still be populated while reason is NULL
+    let (by_user, at_ts, reason): (Option<Uuid>, Option<chrono::DateTime<chrono::Utc>>, Option<String>) =
+        sqlx::query_as("SELECT concession_by_user_id, concession_at, concession_reason FROM orders WHERE id = $1")
+            .bind(order_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert!(by_user.is_some());
+    assert!(at_ts.is_some());
+    assert!(reason.is_none());
+
+    let ev_reason: Option<String> = sqlx::query_scalar(
+        "SELECT concession_reason FROM order_delivery_events WHERE order_id = $1",
+    )
+    .bind(order_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(ev_reason.is_none());
+    assert_all_9_integrity_zero(&pool, "After delivery with optional blank concession reason").await;
+
+    // 4. Post-delivery alteration loop on fully DELIVERED 1-piece order MUST succeed without hitting TERMINAL_ORDER_STATE!
+    let cash_before = account_balance(&pool, 1010).await;
+    let rev_before = account_balance(&pool, 4020).await + account_balance(&pool, 4025).await;
+
+    let (st, post_alt) = send_json(
+        &app,
+        Method::POST,
+        &format!("/api/v1/orders/{order_id}/items/{item_id}/alteration"),
+        Some(&worker_tok),
+        Some(Uuid::now_v7()),
+        Some(json!({ "reason": "تضييق الأكمام" })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "Post-delivery alteration on DELIVERED order failed: {post_alt}");
+    assert_eq!(post_alt["status"], "DELIVERED");
+    assert_eq!(post_alt["items"][0]["item_status"], "IN_ALTERATION");
+    assert_eq!(post_alt["items"][0]["is_delivered"], true);
+
+    let (st, post_ready) = send_json(
+        &app,
+        Method::POST,
+        &format!("/api/v1/orders/{order_id}/items/{item_id}/ready"),
+        Some(&worker_tok),
+        Some(Uuid::now_v7()),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "Post-delivery ready on DELIVERED order failed: {post_ready}");
+    assert_eq!(post_ready["status"], "DELIVERED");
+    assert_eq!(post_ready["items"][0]["item_status"], "READY");
+    assert_eq!(post_ready["items"][0]["is_delivered"], true);
+
+    let (st, post_redel) = send_json(
+        &app,
+        Method::POST,
+        &format!("/api/v1/orders/{order_id}/items/{item_id}/redeliver"),
+        Some(&worker_tok),
+        Some(Uuid::now_v7()),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "Redeliver on DELIVERED order failed: {post_redel}");
+    assert_eq!(post_redel["status"], "DELIVERED");
+    assert_eq!(post_redel["items"][0]["item_status"], "DELIVERED");
+    assert!(post_redel["items"][0]["last_redelivered_at"].is_string());
+
+    // Direct SQL mutation on DELIVERED order MUST still fail with TERMINAL_ORDER_STATE
+    let terminal_err = sqlx::query("UPDATE orders SET notes = 'tampered' WHERE id = $1")
+        .bind(order_id)
+        .execute(&pool)
+        .await
+        .unwrap_err();
+    assert!(
+        terminal_err.to_string().contains("TERMINAL_ORDER_STATE"),
+        "Expected TERMINAL_ORDER_STATE on DELIVERED order, got: {terminal_err}"
+    );
+
+    assert_eq!(account_balance(&pool, 1010).await, cash_before);
+    assert_eq!(account_balance(&pool, 4020).await + account_balance(&pool, 4025).await, rev_before);
+    assert_all_9_integrity_zero(&pool, "After post-delivery alteration cycle on DELIVERED order").await;
+}
+
