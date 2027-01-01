@@ -1,0 +1,30 @@
+# Rust
+/backend/target/
+/target/
+**/*.rs.bk
+
+# Environment & Secrets (NEVER commit secrets!)
+.env
+.env.*
+!.env.example
+deploy/secrets/
+*.pem
+*.key
+*.age
+*.sql.zst
+
+# Android / Gradle
+/android/.gradle/
+/android/build/
+/android/**/build/
+/android/local.properties
+/android/.idea/
+*.iml
+*.keystore
+*.jks
+
+# OS & Editors
+.DS_Store
+Thumbs.db
+*.swp
+*~
