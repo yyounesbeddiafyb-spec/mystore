@@ -23,6 +23,8 @@ import dz.mystore.core.model.UserRole
 import dz.mystore.core.ui.components.OfflineBanner
 import dz.mystore.core.ui.theme.MyStoreColors
 import dz.mystore.core.ui.theme.MyStoreTheme
+import dz.mystore.feature.admin.AdminRootScreen
+import dz.mystore.feature.admin.AdminViewModel
 import dz.mystore.feature.worker.WorkerRootScreen
 import dz.mystore.feature.worker.WorkerViewModel
 import kotlinx.coroutines.launch
@@ -41,6 +43,7 @@ class MainActivity : ComponentActivity() {
             val session by sessionStore.sessionFlow.collectAsState(initial = null)
             val isOnline by connectivity.isOnlineFlow.collectAsState(initial = true)
             var invalidationBanner by remember { mutableStateOf<String?>(null) }
+            var adminInOpsMode by remember(session?.userId) { mutableStateOf(false) }
 
             // Shared-Phone Security (ATK-09): enable FLAG_SECURE whenever an Admin is signed in
             // to block Android Recents screenshots of profits/cashbox!
@@ -62,7 +65,7 @@ class MainActivity : ComponentActivity() {
             }
 
             val current = session
-            MyStoreTheme(isAdminGlassMode = current?.role == UserRole.ADMIN) {
+            MyStoreTheme(isAdminGlassMode = current?.role == UserRole.ADMIN && !adminInOpsMode) {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     when {
                         current == null -> {
@@ -73,28 +76,30 @@ class MainActivity : ComponentActivity() {
                                 onLoggedIn = { invalidationBanner = null }
                             )
                         }
-                        current.role == UserRole.WORKER -> {
+                        current.role == UserRole.WORKER || adminInOpsMode -> {
                             val workerVm = remember(current.userId) { WorkerViewModel(client) }
                             WorkerRootScreen(
-                                workerName = current.fullName,
+                                workerName = if (adminInOpsMode) "${current.fullName} (العمليات)" else current.fullName,
                                 isOnline = isOnline,
                                 viewModel = workerVm,
-                                onLogout = { scope.launch { client.logoutAndWipe() } }
+                                onLogout = {
+                                    if (adminInOpsMode) {
+                                        adminInOpsMode = false
+                                    } else {
+                                        scope.launch { client.logoutAndWipe() }
+                                    }
+                                }
                             )
                         }
                         current.role == UserRole.ADMIN -> {
-                            // Replaced with full :feature-admin Glassmorphism Dashboard in Phase 6
-                            Column(
-                                modifier = Modifier.fillMaxSize().padding(24.dp),
-                                verticalArrangement = Arrangement.Center,
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text("لوحة المدير (${current.fullName})", style = MaterialTheme.typography.headlineSmall)
-                                Spacer(Modifier.height(16.dp))
-                                Button(onClick = { scope.launch { client.logoutAndWipe() } }) {
-                                    Text("تسجيل الخروج الآمن")
-                                }
-                            }
+                            val adminVm = remember(current.userId) { AdminViewModel(client) }
+                            AdminRootScreen(
+                                adminName = current.fullName,
+                                isOnline = isOnline,
+                                viewModel = adminVm,
+                                onSwitchToWorkerOps = { adminInOpsMode = true },
+                                onLogout = { scope.launch { client.logoutAndWipe() } }
+                            )
                         }
                     }
                 }

@@ -11,6 +11,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -168,7 +169,7 @@ private fun WorkerHomeScreen(
             QuickAction("orders", "الطلبات والتسليم", Icons.Default.LocalShipping),
             QuickAction("ready_made", "العبايات الجاهزة", Icons.Default.Checkroom),
             QuickAction("debts", "الديون (الكريدي)", Icons.Default.AccountBalanceWallet),
-            QuickAction("expenses", "مصروف يومي", Icons.Default.ReceiptLong)
+            QuickAction("expenses", "مصروف يومي", Icons.AutoMirrored.Filled.ReceiptLong)
         )
     }
 
