@@ -82,6 +82,35 @@ interface MyStoreApi {
         @Body req: DeliverOrderRequest
     ): Response<WorkerOrderDto>
 
+    @POST("api/v1/orders/{id}/deliver-items")
+    suspend fun deliverOrderItems(
+        @Path("id") orderId: String,
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body req: DeliverOrderItemsRequest
+    ): Response<WorkerOrderDto>
+
+    @POST("api/v1/orders/{id}/items/{itemId}/ready")
+    suspend fun markOrderItemReady(
+        @Path("id") orderId: String,
+        @Path("itemId") itemId: String,
+        @Header("Idempotency-Key") idempotencyKey: String
+    ): Response<WorkerOrderDto>
+
+    @POST("api/v1/orders/{id}/items/{itemId}/alteration")
+    suspend fun sendItemToAlteration(
+        @Path("id") orderId: String,
+        @Path("itemId") itemId: String,
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body req: SendItemAlterationRequest
+    ): Response<WorkerOrderDto>
+
+    @POST("api/v1/orders/{id}/items/{itemId}/redeliver")
+    suspend fun redeliverAlteredItem(
+        @Path("id") orderId: String,
+        @Path("itemId") itemId: String,
+        @Header("Idempotency-Key") idempotencyKey: String
+    ): Response<WorkerOrderDto>
+
     @POST("api/v1/orders/{id}/cancel")
     suspend fun cancelOrder(
         @Path("id") orderId: String,

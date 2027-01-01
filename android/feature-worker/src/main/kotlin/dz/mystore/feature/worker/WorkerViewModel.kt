@@ -228,6 +228,64 @@ class WorkerViewModel(
         }
     }
 
+    fun deliverOrderItems(orderId: String, req: DeliverOrderItemsRequest, onSuccess: () -> Unit) {
+        if (_state.value.isSubmitting) return
+        viewModelScope.launch {
+            _state.update { it.copy(isSubmitting = true, bannerMessage = null) }
+            val res = client.executeIdempotentMutation(
+                method = "POST",
+                endpoint = "/api/v1/orders/$orderId/deliver-items",
+                payload = req
+            ) { api, key -> api.deliverOrderItems(orderId, key, req) }
+            handleMutationOutcome(res, "تم تسجيل التسليم وتسوية الحساب بنجاح", onSuccess)
+        }
+    }
+
+    fun markOrderItemReady(orderId: String, itemId: String, isAfterAlteration: Boolean = false) {
+        if (_state.value.isSubmitting) return
+        viewModelScope.launch {
+            _state.update { it.copy(isSubmitting = true, bannerMessage = null) }
+            val res = client.executeIdempotentMutation(
+                method = "POST",
+                endpoint = "/api/v1/orders/$orderId/items/$itemId/ready",
+                payload = mapOf<String, String>()
+            ) { api, key -> api.markOrderItemReady(orderId, itemId, key) }
+            val msg = if (isAfterAlteration) {
+                "انتهى تعديل القطعة وأصبحت جاهزة"
+            } else {
+                "تم تجهيز القطعة وترحيل خياطتها للورشة"
+            }
+            handleMutationOutcome(res, msg) {}
+        }
+    }
+
+    fun sendItemToAlteration(orderId: String, itemId: String, reason: String, onSuccess: () -> Unit) {
+        if (_state.value.isSubmitting) return
+        val req = SendItemAlterationRequest(reason = reason.trim())
+        viewModelScope.launch {
+            _state.update { it.copy(isSubmitting = true, bannerMessage = null) }
+            val res = client.executeIdempotentMutation(
+                method = "POST",
+                endpoint = "/api/v1/orders/$orderId/items/$itemId/alteration",
+                payload = req
+            ) { api, key -> api.sendItemToAlteration(orderId, itemId, key, req) }
+            handleMutationOutcome(res, "تم إرجاع القطعة للورشة للتعديل", onSuccess)
+        }
+    }
+
+    fun redeliverAlteredItem(orderId: String, itemId: String) {
+        if (_state.value.isSubmitting) return
+        viewModelScope.launch {
+            _state.update { it.copy(isSubmitting = true, bannerMessage = null) }
+            val res = client.executeIdempotentMutation(
+                method = "POST",
+                endpoint = "/api/v1/orders/$orderId/items/$itemId/redeliver",
+                payload = mapOf<String, String>()
+            ) { api, key -> api.redeliverAlteredItem(orderId, itemId, key) }
+            handleMutationOutcome(res, "تمت إعادة تسليم القطعة بعد التعديل بنجاح") {}
+        }
+    }
+
     fun cancelOrder(orderId: String, req: CancelOrderRequest, onSuccess: () -> Unit) {
         if (_state.value.isSubmitting) return
         viewModelScope.launch {

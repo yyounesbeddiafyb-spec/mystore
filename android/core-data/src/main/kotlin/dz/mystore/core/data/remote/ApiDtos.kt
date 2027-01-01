@@ -5,6 +5,7 @@ import dz.mystore.core.model.DebtStatus
 import dz.mystore.core.model.DepositCancelAction
 import dz.mystore.core.model.ExpenseCategory
 import dz.mystore.core.model.OrderItemKind
+import dz.mystore.core.model.OrderItemStatus
 import dz.mystore.core.model.OrderStatus
 import dz.mystore.core.model.OrderType
 import dz.mystore.core.model.ReadyMadeStatus
@@ -71,13 +72,20 @@ data class WorkerOrderItemDto(
     val id: String,
     @SerialName("item_index") val itemIndex: Int,
     @SerialName("item_kind") val itemKind: OrderItemKind = OrderItemKind.CUSTOM_SHOP_FABRIC,
+    @SerialName("item_status") val itemStatus: OrderItemStatus = OrderItemStatus.IN_PROGRESS,
+    @SerialName("is_delivered") val isDelivered: Boolean = false,
     val description: String,
     @SerialName("fabric_id") val fabricId: String? = null,
     @SerialName("fabric_name") val fabricName: String? = null,
     @SerialName("length_cm") val lengthCm: Int = 0,
     @SerialName("fabric_sale_price_per_meter_dzd") val fabricSalePricePerMeterDzd: Long = 0,
     @SerialName("fabric_sale_total_dzd") val fabricSaleTotalDzd: Long = 0,
-    @SerialName("tailoring_price_dzd") val tailoringPriceDzd: Long = 0
+    @SerialName("tailoring_price_dzd") val tailoringPriceDzd: Long = 0,
+    @SerialName("ready_at") val readyAt: String? = null,
+    @SerialName("delivered_at") val deliveredAt: String? = null,
+    @SerialName("alteration_count") val alterationCount: Int = 0,
+    @SerialName("last_alteration_note") val lastAlterationNote: String? = null,
+    @SerialName("last_redelivered_at") val lastRedeliveredAt: String? = null
 )
 
 @Serializable
@@ -93,11 +101,18 @@ data class WorkerOrderDto(
     @SerialName("tailoring_total_dzd") val tailoringTotalDzd: Long,
     @SerialName("total_amount_dzd") val totalAmountDzd: Long,
     @SerialName("deposit_paid_dzd") val depositPaidDzd: Long,
+    @SerialName("unapplied_deposit_dzd") val unappliedDepositDzd: Long = 0,
+    @SerialName("delivered_items_total_dzd") val deliveredItemsTotalDzd: Long = 0,
+    @SerialName("remaining_items_total_dzd") val remainingItemsTotalDzd: Long = 0,
     @SerialName("remaining_before_delivery_dzd") val remainingBeforeDeliveryDzd: Long,
     @SerialName("delivery_cash_paid_dzd") val deliveryCashPaidDzd: Long = 0,
     @SerialName("delivery_concession_dzd") val deliveryConcessionDzd: Long = 0,
     @SerialName("debt_created_dzd") val debtCreatedDzd: Long = 0,
     @SerialName("due_date") val dueDate: String? = null,
+    @SerialName("hold_until_date") val holdUntilDate: String? = null,
+    @SerialName("ready_items_count") val readyItemsCount: Int = 0,
+    @SerialName("delivered_items_count") val deliveredItemsCount: Int = 0,
+    @SerialName("in_alteration_items_count") val inAlterationItemsCount: Int = 0,
     val notes: String? = null,
     val items: List<WorkerOrderItemDto> = emptyList(),
     @SerialName("created_at") val createdAt: String
@@ -287,6 +302,22 @@ data class DeliverOrderRequest(
     @SerialName("concession_reason") val concessionReason: String? = null,
     @SerialName("debt_created_dzd") val debtCreatedDzd: Long = 0,
     val notes: String? = null
+)
+
+@Serializable
+data class DeliverOrderItemsRequest(
+    @SerialName("item_ids") val itemIds: List<String>,
+    @SerialName("delivery_cash_paid_dzd") val deliveryCashPaidDzd: Long,
+    @SerialName("delivery_concession_dzd") val deliveryConcessionDzd: Long = 0,
+    @SerialName("concession_reason") val concessionReason: String? = null,
+    @SerialName("debt_created_dzd") val debtCreatedDzd: Long = 0,
+    @SerialName("hold_until_date") val holdUntilDate: String? = null,
+    val notes: String? = null
+)
+
+@Serializable
+data class SendItemAlterationRequest(
+    val reason: String
 )
 
 @Serializable

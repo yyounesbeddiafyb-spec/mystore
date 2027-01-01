@@ -10,7 +10,8 @@ use uuid::Uuid;
 use crate::api::dto::common::{
     AddOrderDepositRequest, CancelOrderRequest, CreateBricoleOrderRequest,
     CreateCustomOrderRequest, CreateFabricSaleRequest, CreateTailoringOnlyOrderRequest,
-    CreateUnifiedOrderRequest, DeliverOrderRequest, OrdersQuery, UpdateOrderStatusRequest,
+    CreateUnifiedOrderRequest, DeliverOrderItemsRequest, DeliverOrderRequest, OrdersQuery,
+    SendItemAlterationRequest, UpdateOrderStatusRequest,
 };
 use crate::auth::extractors::AuthenticatedUser;
 use crate::error::AppError;
@@ -317,3 +318,129 @@ pub async fn cancel_order(
     let (id, val) = serialize_order_for_role(res, user.is_admin())?;
     gate.commit(StatusCode::OK, Some(id), val).await
 }
+
+pub async fn deliver_order_items(
+    State(state): State<AppState>,
+    user: AuthenticatedUser,
+    IdempotencyKey(idem_key): IdempotencyKey,
+    Path(order_id): Path<Uuid>,
+    Json(req): Json<DeliverOrderItemsRequest>,
+) -> Result<Response, AppError> {
+    let endpoint = format!("/api/v1/orders/{order_id}/deliver-items");
+    let mut gate = match begin_idempotent_tx(
+        &state.db,
+        user.user_id,
+        idem_key,
+        "POST",
+        &endpoint,
+        &req,
+    )
+    .await?
+    {
+        IdempotentGate::Replayed(resp) => return Ok(resp),
+        IdempotentGate::Proceed(g) => g,
+    };
+
+    let res = delivery::deliver_order_items_tx(
+        gate.tx(),
+        user.user_id,
+        user.role,
+        idem_key,
+        order_id,
+        &req,
+    )
+    .await?;
+    let (id, val) = serialize_order_for_role(res, user.is_admin())?;
+    gate.commit(StatusCode::OK, Some(id), val).await
+}
+
+pub async fn mark_order_item_ready(
+    State(state): State<AppState>,
+    user: AuthenticatedUser,
+    IdempotencyKey(idem_key): IdempotencyKey,
+    Path((order_id, item_id)): Path<(Uuid, Uuid)>,
+) -> Result<Response, AppError> {
+    let endpoint = format!("/api/v1/orders/{order_id}/items/{item_id}/ready");
+    let empty_body = serde_json::json!({});
+    let mut gate = match begin_idempotent_tx(
+        &state.db,
+        user.user_id,
+        idem_key,
+        "POST",
+        &endpoint,
+        &empty_body,
+    )
+    .await?
+    {
+        IdempotentGate::Replayed(resp) => return Ok(resp),
+        IdempotentGate::Proceed(g) => g,
+    };
+
+    let res = orders::mark_order_item_ready_tx(
+        gate.tx(),
+        user.user_id,
+        idem_key,
+        order_id,
+        item_id,
+    )
+    .await?;
+    let (id, val) = serialize_order_for_role(res, user.is_admin())?;
+    gate.commit(StatusCode::OK, Some(id), val).await
+}
+
+pub async fn send_item_to_alteration(
+    State(state): State<AppState>,
+    user: AuthenticatedUser,
+    IdempotencyKey(idem_key): IdempotencyKey,
+    Path((order_id, item_id)): Path<(Uuid, Uuid)>,
+    Json(req): Json<SendItemAlterationRequest>,
+) -> Result<Response, AppError> {
+    let endpoint = format!("/api/v1/orders/{order_id}/items/{item_id}/alteration");
+    let mut gate = match begin_idempotent_tx(
+        &state.db,
+        user.user_id,
+        idem_key,
+        "POST",
+        &endpoint,
+        &req,
+    )
+    .await?
+    {
+        IdempotentGate::Replayed(resp) => return Ok(resp),
+        IdempotentGate::Proceed(g) => g,
+    };
+
+    let res =
+        orders::send_item_to_alteration_tx(gate.tx(), user.user_id, order_id, item_id, &req)
+            .await?;
+    let (id, val) = serialize_order_for_role(res, user.is_admin())?;
+    gate.commit(StatusCode::OK, Some(id), val).await
+}
+
+pub async fn redeliver_altered_item(
+    State(state): State<AppState>,
+    user: AuthenticatedUser,
+    IdempotencyKey(idem_key): IdempotencyKey,
+    Path((order_id, item_id)): Path<(Uuid, Uuid)>,
+) -> Result<Response, AppError> {
+    let endpoint = format!("/api/v1/orders/{order_id}/items/{item_id}/redeliver");
+    let empty_body = serde_json::json!({});
+    let mut gate = match begin_idempotent_tx(
+        &state.db,
+        user.user_id,
+        idem_key,
+        "POST",
+        &endpoint,
+        &empty_body,
+    )
+    .await?
+    {
+        IdempotentGate::Replayed(resp) => return Ok(resp),
+        IdempotentGate::Proceed(g) => g,
+    };
+
+    let res = orders::redeliver_altered_item_tx(gate.tx(), user.user_id, order_id, item_id).await?;
+    let (id, val) = serialize_order_for_role(res, user.is_admin())?;
+    gate.commit(StatusCode::OK, Some(id), val).await
+}
+

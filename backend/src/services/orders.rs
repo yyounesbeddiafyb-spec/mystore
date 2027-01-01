@@ -7,7 +7,7 @@ use crate::api::dto::{
     common::{
         AddOrderDepositRequest, CreateBricoleOrderRequest, CreateCustomOrderRequest,
         CreateTailoringOnlyOrderRequest, CreateUnifiedOrderRequest, OrdersQuery,
-        UpdateOrderStatusRequest,
+        SendItemAlterationRequest, UpdateOrderStatusRequest,
     },
     worker::{WorkerOrderDto, WorkerOrderItemDto},
 };
@@ -20,10 +20,10 @@ use crate::domain::{
     money::{BasisPoints, NonNegativeDzd},
     pricing::{TailoringCutRule, split_tailoring_only_amount},
     roles::{
-        FabricMovementType, JournalEventType, OrderItemKind, OrderStatus, OrderType, PaymentKind,
-        TailorLedgerType, TailoringShareMode,
+        FabricMovementType, JournalEventType, OrderItemKind, OrderItemStatus, OrderStatus,
+        OrderType, PaymentKind, TailorLedgerType, TailoringShareMode,
     },
-    state_machine::{can_add_order_deposit, can_transition_order},
+    state_machine::{can_add_order_deposit, can_mark_item_ready, can_send_item_to_alteration},
 };
 use crate::error::AppError;
 use crate::ledger::{JournalEntryBuilder, coa};
@@ -44,11 +44,15 @@ pub struct OrderRow {
     pub shop_share_total_dzd: i64,
     pub tailor_share_total_dzd: i64,
     pub deposit_paid_dzd: i64,
+    pub unapplied_deposit_dzd: i64,
+    pub delivered_items_total_dzd: i64,
+    pub cancelled_items_total_dzd: i64,
     pub delivery_cash_paid_dzd: i64,
     pub delivery_concession_dzd: i64,
     pub concession_reason: Option<String>,
     pub debt_created_dzd: i64,
     pub due_date: Option<NaiveDate>,
+    pub hold_until_date: Option<NaiveDate>,
     pub notes: Option<String>,
     pub delivered_at: Option<DateTime<Utc>>,
     pub cancelled_at: Option<DateTime<Utc>>,
@@ -62,6 +66,7 @@ pub struct OrderItemRow {
     pub order_id: Uuid,
     pub item_index: i16,
     pub item_kind: OrderItemKind,
+    pub item_status: OrderItemStatus,
     pub description: String,
     pub fabric_id: Option<Uuid>,
     pub fabric_name_snapshot: Option<String>,
@@ -75,6 +80,12 @@ pub struct OrderItemRow {
     pub shop_share_dzd: i64,
     pub tailor_share_dzd: i64,
     pub wip_tailoring_cost_dzd: i64,
+    pub tailoring_accrued_at: Option<DateTime<Utc>>,
+    pub ready_at: Option<DateTime<Utc>>,
+    pub delivered_at: Option<DateTime<Utc>>,
+    pub alteration_count: i32,
+    pub last_alteration_note: Option<String>,
+    pub last_redelivered_at: Option<DateTime<Utc>>,
 }
 
 pub struct OrderWithItems {
@@ -83,8 +94,35 @@ pub struct OrderWithItems {
 }
 
 impl OrderWithItems {
+    fn item_summary_metrics(&self) -> (i64, i32, i32, i32) {
+        let remaining_items_total: i64 = self
+            .items
+            .iter()
+            .filter(|i| i.delivered_at.is_none() && i.item_status != OrderItemStatus::Cancelled)
+            .map(|i| i.fabric_sale_total_dzd + i.tailoring_price_dzd)
+            .sum();
+        let ready_count = self
+            .items
+            .iter()
+            .filter(|i| i.delivered_at.is_none() && i.item_status == OrderItemStatus::Ready)
+            .count() as i32;
+        let delivered_count = self
+            .items
+            .iter()
+            .filter(|i| i.delivered_at.is_some())
+            .count() as i32;
+        let alteration_count = self
+            .items
+            .iter()
+            .filter(|i| i.item_status == OrderItemStatus::InAlteration)
+            .count() as i32;
+        (remaining_items_total, ready_count, delivered_count, alteration_count)
+    }
+
     pub fn into_worker_dto(self) -> WorkerOrderDto {
-        let remaining = self.order.total_amount_dzd - self.order.deposit_paid_dzd;
+        let (remaining_items_total, ready_count, delivered_count, alteration_count) =
+            self.item_summary_metrics();
+        let remaining_due = (remaining_items_total - self.order.unapplied_deposit_dzd).max(0);
         WorkerOrderDto {
             id: self.order.id,
             order_number: self.order.order_number,
@@ -97,11 +135,18 @@ impl OrderWithItems {
             tailoring_total_dzd: self.order.tailoring_total_dzd,
             total_amount_dzd: self.order.total_amount_dzd,
             deposit_paid_dzd: self.order.deposit_paid_dzd,
-            remaining_before_delivery_dzd: remaining,
+            unapplied_deposit_dzd: self.order.unapplied_deposit_dzd,
+            delivered_items_total_dzd: self.order.delivered_items_total_dzd,
+            remaining_items_total_dzd: remaining_items_total,
+            remaining_before_delivery_dzd: remaining_due,
             delivery_cash_paid_dzd: self.order.delivery_cash_paid_dzd,
             delivery_concession_dzd: self.order.delivery_concession_dzd,
             debt_created_dzd: self.order.debt_created_dzd,
             due_date: self.order.due_date,
+            hold_until_date: self.order.hold_until_date,
+            ready_items_count: ready_count,
+            delivered_items_count: delivered_count,
+            in_alteration_items_count: alteration_count,
             notes: self.order.notes,
             items: self
                 .items
@@ -110,6 +155,8 @@ impl OrderWithItems {
                     id: i.id,
                     item_index: i.item_index,
                     item_kind: i.item_kind,
+                    item_status: i.item_status,
+                    is_delivered: i.delivered_at.is_some(),
                     description: i.description,
                     fabric_id: i.fabric_id,
                     fabric_name: i.fabric_name_snapshot,
@@ -117,6 +164,11 @@ impl OrderWithItems {
                     fabric_sale_price_per_meter_dzd: i.fabric_sale_price_snapshot_dzd,
                     fabric_sale_total_dzd: i.fabric_sale_total_dzd,
                     tailoring_price_dzd: i.tailoring_price_dzd,
+                    ready_at: i.ready_at,
+                    delivered_at: i.delivered_at,
+                    alteration_count: i.alteration_count,
+                    last_alteration_note: i.last_alteration_note,
+                    last_redelivered_at: i.last_redelivered_at,
                 })
                 .collect(),
             delivered_at: self.order.delivered_at,
@@ -126,7 +178,9 @@ impl OrderWithItems {
     }
 
     pub fn into_admin_dto(self) -> AdminOrderDto {
-        let remaining = self.order.total_amount_dzd - self.order.deposit_paid_dzd;
+        let (remaining_items_total, ready_count, delivered_count, alteration_count) =
+            self.item_summary_metrics();
+        let remaining_due = (remaining_items_total - self.order.unapplied_deposit_dzd).max(0);
         let fabric_cogs_dzd: i64 = self.items.iter().map(|i| i.fabric_cost_total_dzd).sum();
         AdminOrderDto {
             id: self.order.id,
@@ -143,12 +197,19 @@ impl OrderWithItems {
             tailor_share_total_dzd: self.order.tailor_share_total_dzd,
             fabric_cogs_dzd,
             deposit_paid_dzd: self.order.deposit_paid_dzd,
-            remaining_before_delivery_dzd: remaining,
+            unapplied_deposit_dzd: self.order.unapplied_deposit_dzd,
+            delivered_items_total_dzd: self.order.delivered_items_total_dzd,
+            remaining_items_total_dzd: remaining_items_total,
+            remaining_before_delivery_dzd: remaining_due,
             delivery_cash_paid_dzd: self.order.delivery_cash_paid_dzd,
             delivery_concession_dzd: self.order.delivery_concession_dzd,
             concession_reason: self.order.concession_reason,
             debt_created_dzd: self.order.debt_created_dzd,
             due_date: self.order.due_date,
+            hold_until_date: self.order.hold_until_date,
+            ready_items_count: ready_count,
+            delivered_items_count: delivered_count,
+            in_alteration_items_count: alteration_count,
             notes: self.order.notes,
             items: self
                 .items
@@ -157,6 +218,8 @@ impl OrderWithItems {
                     id: i.id,
                     item_index: i.item_index,
                     item_kind: i.item_kind,
+                    item_status: i.item_status,
+                    is_delivered: i.delivered_at.is_some(),
                     description: i.description,
                     fabric_id: i.fabric_id,
                     fabric_name: i.fabric_name_snapshot,
@@ -168,6 +231,11 @@ impl OrderWithItems {
                     tailoring_price_dzd: i.tailoring_price_dzd,
                     shop_share_dzd: i.shop_share_dzd,
                     tailor_share_dzd: i.tailor_share_dzd,
+                    ready_at: i.ready_at,
+                    delivered_at: i.delivered_at,
+                    alteration_count: i.alteration_count,
+                    last_alteration_note: i.last_alteration_note,
+                    last_redelivered_at: i.last_redelivered_at,
                 })
                 .collect(),
             delivered_at: self.order.delivered_at,
@@ -188,8 +256,10 @@ pub async fn fetch_order_with_items_tx(
                customer_name_snapshot, customer_phone_snapshot,
                fabric_total_dzd, tailoring_total_dzd, total_amount_dzd,
                shop_share_total_dzd, tailor_share_total_dzd,
-               deposit_paid_dzd, delivery_cash_paid_dzd, delivery_concession_dzd,
-               concession_reason, debt_created_dzd, due_date, notes,
+               deposit_paid_dzd, unapplied_deposit_dzd,
+               delivered_items_total_dzd, cancelled_items_total_dzd,
+               delivery_cash_paid_dzd, delivery_concession_dzd,
+               concession_reason, debt_created_dzd, due_date, hold_until_date, notes,
                delivered_at, cancelled_at, cancellation_reason, created_at
         FROM orders WHERE id = $1
         "#,
@@ -202,10 +272,13 @@ pub async fn fetch_order_with_items_tx(
 
     let items: Vec<OrderItemRow> = sqlx::query_as(
         r#"
-        SELECT id, order_id, item_index, item_kind, description, fabric_id, fabric_name_snapshot,
-               length_cm, fabric_purchase_price_snapshot_dzd, fabric_sale_price_snapshot_dzd,
+        SELECT id, order_id, item_index, item_kind, item_status, description, fabric_id,
+               fabric_name_snapshot, length_cm,
+               fabric_purchase_price_snapshot_dzd, fabric_sale_price_snapshot_dzd,
                fabric_cost_total_dzd, fabric_sale_total_dzd, tailor_id,
-               tailoring_price_dzd, shop_share_dzd, tailor_share_dzd, wip_tailoring_cost_dzd
+               tailoring_price_dzd, shop_share_dzd, tailor_share_dzd, wip_tailoring_cost_dzd,
+               tailoring_accrued_at, ready_at, delivered_at,
+               alteration_count, last_alteration_note, last_redelivered_at
         FROM order_items
         WHERE order_id = $1
         ORDER BY item_index ASC
@@ -246,8 +319,10 @@ pub async fn list_orders_with_items(
                customer_name_snapshot, customer_phone_snapshot,
                fabric_total_dzd, tailoring_total_dzd, total_amount_dzd,
                shop_share_total_dzd, tailor_share_total_dzd,
-               deposit_paid_dzd, delivery_cash_paid_dzd, delivery_concession_dzd,
-               concession_reason, debt_created_dzd, due_date, notes,
+               deposit_paid_dzd, unapplied_deposit_dzd,
+               delivered_items_total_dzd, cancelled_items_total_dzd,
+               delivery_cash_paid_dzd, delivery_concession_dzd,
+               concession_reason, debt_created_dzd, due_date, hold_until_date, notes,
                delivered_at, cancelled_at, cancellation_reason, created_at
         FROM orders
         WHERE ($1::order_status IS NULL OR status = $1)
@@ -267,10 +342,13 @@ pub async fn list_orders_with_items(
     for order in orders {
         let items: Vec<OrderItemRow> = sqlx::query_as(
             r#"
-            SELECT id, order_id, item_index, item_kind, description, fabric_id, fabric_name_snapshot,
-                   length_cm, fabric_purchase_price_snapshot_dzd, fabric_sale_price_snapshot_dzd,
+            SELECT id, order_id, item_index, item_kind, item_status, description, fabric_id,
+                   fabric_name_snapshot, length_cm,
+                   fabric_purchase_price_snapshot_dzd, fabric_sale_price_snapshot_dzd,
                    fabric_cost_total_dzd, fabric_sale_total_dzd, tailor_id,
-                   tailoring_price_dzd, shop_share_dzd, tailor_share_dzd, wip_tailoring_cost_dzd
+                   tailoring_price_dzd, shop_share_dzd, tailor_share_dzd, wip_tailoring_cost_dzd,
+                   tailoring_accrued_at, ready_at, delivered_at,
+                   alteration_count, last_alteration_note, last_redelivered_at
             FROM order_items
             WHERE order_id = $1
             ORDER BY item_index ASC
@@ -283,6 +361,55 @@ pub async fn list_orders_with_items(
         out.push(OrderWithItems { order, items });
     }
     Ok(out)
+}
+
+/// Derives and persists the exact parent `orders.status` from the current per-item states.
+pub async fn recompute_order_status_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    order_id: Uuid,
+) -> Result<OrderStatus, AppError> {
+    let rows: Vec<(OrderItemStatus, Option<DateTime<Utc>>)> = sqlx::query_as(
+        "SELECT item_status, delivered_at FROM order_items WHERE order_id = $1",
+    )
+    .bind(order_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(AppError::from_db_err)?;
+
+    let active_count = rows
+        .iter()
+        .filter(|(st, _)| *st != OrderItemStatus::Cancelled)
+        .count();
+    let delivered_count = rows.iter().filter(|(_, d)| d.is_some()).count();
+    let undelivered_open_count = rows
+        .iter()
+        .filter(|(st, d)| d.is_none() && *st != OrderItemStatus::Cancelled)
+        .count();
+    let undelivered_ready_count = rows
+        .iter()
+        .filter(|(st, d)| d.is_none() && *st == OrderItemStatus::Ready)
+        .count();
+
+    let next_status = if active_count == 0 {
+        OrderStatus::Cancelled
+    } else if undelivered_open_count == 0 {
+        OrderStatus::Delivered
+    } else if delivered_count > 0 {
+        OrderStatus::PartiallyDelivered
+    } else if undelivered_ready_count == undelivered_open_count {
+        OrderStatus::ReadyForPickup
+    } else {
+        OrderStatus::InProgress
+    };
+
+    sqlx::query("UPDATE orders SET status = $2, updated_at = NOW() WHERE id = $1")
+        .bind(order_id)
+        .bind(next_status)
+        .execute(&mut **tx)
+        .await
+        .map_err(AppError::from_db_err)?;
+
+    Ok(next_status)
 }
 
 /// Case 1 (`CUSTOM_ORDER`): Multi-abaya order with strict Fabric vs Tailoring separation,
@@ -347,10 +474,10 @@ pub async fn create_custom_order_tx(
         INSERT INTO orders (
             order_type, status, customer_id, customer_name_snapshot, customer_phone_snapshot,
             fabric_total_dzd, tailoring_total_dzd, total_amount_dzd,
-            shop_share_total_dzd, tailor_share_total_dzd, deposit_paid_dzd,
+            shop_share_total_dzd, tailor_share_total_dzd, deposit_paid_dzd, unapplied_deposit_dzd,
             due_date, notes, created_by_user_id
         )
-        VALUES ($1, 'IN_PROGRESS', $2, $3, $4, $5, $6, $7, 0, $6, $8, $9, $10, $11)
+        VALUES ($1, 'IN_PROGRESS', $2, $3, $4, $5, $6, $7, 0, $6, $8, $8, $9, $10, $11)
         RETURNING id
         "#,
     )
@@ -531,10 +658,11 @@ pub async fn create_bricole_order_tx(
                 order_type, status, customer_id, customer_name_snapshot, customer_phone_snapshot,
                 fabric_total_dzd, tailoring_total_dzd, total_amount_dzd,
                 shop_share_total_dzd, tailor_share_total_dzd,
-                deposit_paid_dzd, delivery_cash_paid_dzd, delivered_at,
+                deposit_paid_dzd, unapplied_deposit_dzd, delivered_items_total_dzd,
+                delivery_cash_paid_dzd, delivered_at,
                 delivered_by_user_id, delivery_journal_entry_id, notes, created_by_user_id
             )
-            VALUES ($1, 'DELIVERED', $2, $3, $4, $5, $6, $7, 0, $6, 0, $7, NOW(), $8, $9, $10, $8)
+            VALUES ($1, 'DELIVERED', $2, $3, $4, $5, $6, $7, 0, $6, 0, 0, $7, $7, NOW(), $8, $9, $10, $8)
             RETURNING id
             "#,
         )
@@ -562,6 +690,41 @@ pub async fn create_bricole_order_tx(
             &deducted,
         )
         .await?;
+
+        sqlx::query(
+            r#"
+            UPDATE order_items
+            SET item_status = 'DELIVERED',
+                tailoring_accrued_at = NOW(),
+                delivered_at = NOW(),
+                delivered_by_user_id = $2,
+                delivery_journal_entry_id = $3
+            WHERE order_id = $1
+            "#,
+        )
+        .bind(order_id)
+        .bind(actor_user_id)
+        .bind(je_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(AppError::from_db_err)?;
+
+        sqlx::query(
+            r#"
+            INSERT INTO order_delivery_events (
+                order_id, items_total_dzd, deposit_delta_dzd, cash_paid_dzd,
+                concession_dzd, debt_created_dzd, notes, journal_entry_id, delivered_by_user_id
+            ) VALUES ($1, $2, 0, $2, 0, 0, $3, $4, $5)
+            "#,
+        )
+        .bind(order_id)
+        .bind(total_amount)
+        .bind(req.notes.as_deref())
+        .bind(je_id)
+        .bind(actor_user_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(AppError::from_db_err)?;
 
         if !deducted.is_empty() {
             record_deducted_fabric_movements(
@@ -625,10 +788,10 @@ pub async fn create_bricole_order_tx(
         INSERT INTO orders (
             order_type, status, customer_id, customer_name_snapshot, customer_phone_snapshot,
             fabric_total_dzd, tailoring_total_dzd, total_amount_dzd,
-            shop_share_total_dzd, tailor_share_total_dzd, deposit_paid_dzd,
+            shop_share_total_dzd, tailor_share_total_dzd, deposit_paid_dzd, unapplied_deposit_dzd,
             due_date, notes, created_by_user_id
         )
-        VALUES ($1, 'IN_PROGRESS', $2, $3, $4, $5, $6, $7, 0, $6, $8, $9, $10, $11)
+        VALUES ($1, 'IN_PROGRESS', $2, $3, $4, $5, $6, $7, 0, $6, $8, $8, $9, $10, $11)
         RETURNING id
         "#,
     )
@@ -833,10 +996,10 @@ pub async fn create_tailoring_only_order_tx(
         INSERT INTO orders (
             order_type, status, customer_id, customer_name_snapshot, customer_phone_snapshot,
             fabric_total_dzd, tailoring_total_dzd, total_amount_dzd,
-            shop_share_total_dzd, tailor_share_total_dzd, deposit_paid_dzd,
+            shop_share_total_dzd, tailor_share_total_dzd, deposit_paid_dzd, unapplied_deposit_dzd,
             due_date, notes, created_by_user_id
         )
-        VALUES ($1, 'IN_PROGRESS', $2, $3, $4, 0, $5, $5, $6, $7, $8, $9, $10, $11)
+        VALUES ($1, 'IN_PROGRESS', $2, $3, $4, 0, $5, $5, $6, $7, $8, $8, $9, $10, $11)
         RETURNING id
         "#,
     )
@@ -1140,10 +1303,10 @@ pub async fn create_unified_order_tx(
         INSERT INTO orders (
             order_type, status, customer_id, customer_name_snapshot, customer_phone_snapshot,
             fabric_total_dzd, tailoring_total_dzd, total_amount_dzd,
-            shop_share_total_dzd, tailor_share_total_dzd, deposit_paid_dzd,
+            shop_share_total_dzd, tailor_share_total_dzd, deposit_paid_dzd, unapplied_deposit_dzd,
             due_date, notes, created_by_user_id
         )
-        VALUES ($1, 'IN_PROGRESS', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+        VALUES ($1, 'IN_PROGRESS', $2, $3, $4, $5, $6, $7, $8, $9, $10, $10, $11, $12, $13)
         RETURNING id
         "#,
     )
@@ -1293,7 +1456,7 @@ pub async fn create_unified_order_tx(
     fetch_order_with_items_tx(tx, order_id).await
 }
 
-/// Adds an additional deposit payment to an open order (`IN_PROGRESS | READY_FOR_PICKUP`).
+/// Adds an additional deposit payment to an open order (`IN_PROGRESS | READY_FOR_PICKUP | PARTIALLY_DELIVERED`).
 pub async fn add_order_deposit_tx(
     tx: &mut Transaction<'_, Postgres>,
     actor_user_id: Uuid,
@@ -1301,19 +1464,30 @@ pub async fn add_order_deposit_tx(
     order_id: Uuid,
     req: &AddOrderDepositRequest,
 ) -> Result<OrderWithItems, AppError> {
-    let (status, total_amount, current_deposit, cust_name): (OrderStatus, i64, i64, String) =
-        sqlx::query_as(
-            "SELECT status, total_amount_dzd, deposit_paid_dzd, customer_name_snapshot FROM orders WHERE id = $1 FOR UPDATE",
-        )
-        .bind(order_id)
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(AppError::from_db_err)?
-        .ok_or_else(|| AppError::NotFound("الطلب غير موجود".to_string()))?;
+    let (status, total_amount, current_deposit, current_unapplied, delivered_total, cancelled_total, cust_name): (
+        OrderStatus,
+        i64,
+        i64,
+        i64,
+        i64,
+        i64,
+        String,
+    ) = sqlx::query_as(
+        r#"
+        SELECT status, total_amount_dzd, deposit_paid_dzd, unapplied_deposit_dzd,
+               delivered_items_total_dzd, cancelled_items_total_dzd, customer_name_snapshot
+        FROM orders WHERE id = $1 FOR UPDATE
+        "#,
+    )
+    .bind(order_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(AppError::from_db_err)?
+    .ok_or_else(|| AppError::NotFound("الطلب غير موجود".to_string()))?;
 
     if !can_add_order_deposit(status) {
         return Err(AppError::invalid_transition(
-            "لا يمكن إضافة عربون لطلب مُسلّم أو ملغى",
+            "لا يمكن إضافة عربون لطلب مُسلّم بالكامل أو ملغى",
         ));
     }
 
@@ -1321,7 +1495,16 @@ pub async fn add_order_deposit_tx(
     let new_deposit = current_deposit
         .checked_add(added)
         .ok_or_else(|| AppError::validation("Overflow في العربون"))?;
+    let new_unapplied = current_unapplied
+        .checked_add(added)
+        .ok_or_else(|| AppError::validation("Overflow في رصيد العربون"))?;
 
+    let remaining_undelivered_total = total_amount - delivered_total - cancelled_total;
+    if new_unapplied > remaining_undelivered_total {
+        return Err(AppError::validation(format!(
+            "رصيد العربون بعد الدفعة ({new_unapplied} دج) يتجاوز قيمة القطع المتبقية ({remaining_undelivered_total} دج)"
+        )));
+    }
     if new_deposit > total_amount {
         return Err(AppError::validation(format!(
             "مجموع العربون ({new_deposit} دج) يتجاوز إجمالي الطلب ({total_amount} دج)"
@@ -1341,12 +1524,15 @@ pub async fn add_order_deposit_tx(
     .post(tx)
     .await?;
 
-    sqlx::query("UPDATE orders SET deposit_paid_dzd = $2 WHERE id = $1")
-        .bind(order_id)
-        .bind(new_deposit)
-        .execute(&mut **tx)
-        .await
-        .map_err(AppError::from_db_err)?;
+    sqlx::query(
+        "UPDATE orders SET deposit_paid_dzd = $2, unapplied_deposit_dzd = $3, updated_at = NOW() WHERE id = $1",
+    )
+    .bind(order_id)
+    .bind(new_deposit)
+    .bind(new_unapplied)
+    .execute(&mut **tx)
+    .await
+    .map_err(AppError::from_db_err)?;
 
     sqlx::query(
         r#"
@@ -1368,9 +1554,9 @@ pub async fn add_order_deposit_tx(
     fetch_order_with_items_tx(tx, order_id).await
 }
 
-/// Transitions an open order from `IN_PROGRESS` to `READY_FOR_PICKUP`.
-/// Accrues tailoring share immediately into `1235 WIP_TAILORING` / `2200 TAILOR_PAYABLE` (UNIFIED_POOL)
-/// so the Admin can allocate and pay tailors as soon as sewing finishes, even before customer pickup.
+/// Marks all remaining unfinished (`IN_PROGRESS` or `IN_ALTERATION`) items of an open order as `READY`.
+/// Accrues tailoring share into `1235 WIP_TAILORING` / `2200 TAILOR_PAYABLE` ONLY for items
+/// whose tailoring has NOT yet been accrued (`tailoring_accrued_at IS NULL`) — guaranteed idempotent!
 pub async fn update_order_status_tx(
     tx: &mut Transaction<'_, Postgres>,
     actor_user_id: Uuid,
@@ -1380,7 +1566,7 @@ pub async fn update_order_status_tx(
 ) -> Result<OrderWithItems, AppError> {
     if req.status != OrderStatus::ReadyForPickup {
         return Err(AppError::validation(
-            "لتسليم الطلب استخدم /deliver وللإلغاء استخدم /cancel؛ هذا المسار ينقل الطلب إلى READY_FOR_PICKUP فقط",
+            "لتسليم الطلب استخدم /deliver أو /deliver-items وللإلغاء استخدم /cancel؛ هذا المسار ينقل القطع المتبقية إلى جاهز فقط",
         ));
     }
 
@@ -1392,17 +1578,35 @@ pub async fn update_order_status_tx(
             .map_err(AppError::from_db_err)?
             .ok_or_else(|| AppError::NotFound("الطلب غير موجود".to_string()))?;
 
-    if !can_transition_order(current, req.status) {
+    if matches!(current, OrderStatus::Delivered | OrderStatus::Cancelled) {
         return Err(AppError::invalid_transition(
-            "لا يمكن نقل حالة الطلب إلى جاهز للاستلام من حالته الحالية",
+            "لا يمكن تجهيز طلب مُسلّم بالكامل أو ملغى",
         ));
     }
 
     let order_full = fetch_order_with_items_tx(tx, order_id).await?;
-    let tailor_share_total = order_full.order.tailor_share_total_dzd;
+    let pending_items: Vec<&OrderItemRow> = order_full
+        .items
+        .iter()
+        .filter(|i| can_mark_item_ready(i.item_status))
+        .collect();
+
+    if pending_items.is_empty() {
+        return Err(AppError::invalid_transition(
+            "لا توجد قطع قيد التنفيذ أو قيد التعديل لتجهيزها في هذا الطلب",
+        ));
+    }
+
+    // Only accrue 1235/2200 for items not yet accrued!
+    let unaccrued_items: Vec<&OrderItemRow> = pending_items
+        .iter()
+        .copied()
+        .filter(|i| i.tailoring_accrued_at.is_none() && i.tailor_share_dzd > 0)
+        .collect();
+    let newly_accrued_tailor_total: i64 = unaccrued_items.iter().map(|i| i.tailor_share_dzd).sum();
 
     let mut ready_je_id: Option<Uuid> = None;
-    if tailor_share_total > 0 {
+    if newly_accrued_tailor_total > 0 {
         let je_id = JournalEntryBuilder::new(
             JournalEventType::OrderMarkedReady,
             format!(
@@ -1414,57 +1618,87 @@ pub async fn update_order_status_tx(
             actor_user_id,
             Some(idempotency_key),
         )
-        .debit(coa::WIP_TAILORING, tailor_share_total, None)
-        .credit(coa::TAILOR_PAYABLE, tailor_share_total, None)
+        .debit(coa::WIP_TAILORING, newly_accrued_tailor_total, None)
+        .credit(coa::TAILOR_PAYABLE, newly_accrued_tailor_total, None)
         .post(tx)
         .await?;
 
+        for item in &unaccrued_items {
+            sqlx::query(
+                r#"
+                INSERT INTO tailor_ledger_entries (
+                    tailor_id, entry_type, amount_dzd, order_item_id, journal_entry_id, created_by_user_id
+                ) VALUES ($1, $2, $3, $4, $5, $6)
+                "#,
+            )
+            .bind(item.tailor_id)
+            .bind(TailorLedgerType::OrderAccrual)
+            .bind(item.tailor_share_dzd)
+            .bind(item.id)
+            .bind(je_id)
+            .bind(actor_user_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(AppError::from_db_err)?;
+        }
+        ready_je_id = Some(je_id);
+    }
+
+    for item in &pending_items {
+        let was_alteration = item.item_status == OrderItemStatus::InAlteration;
+        let newly_accrued = item.tailoring_accrued_at.is_none();
+
         sqlx::query(
-            "UPDATE order_items SET wip_tailoring_cost_dzd = tailor_share_dzd WHERE order_id = $1",
+            r#"
+            UPDATE order_items
+            SET item_status = 'READY',
+                wip_tailoring_cost_dzd = CASE WHEN $2 THEN tailor_share_dzd ELSE wip_tailoring_cost_dzd END,
+                tailoring_accrued_at = COALESCE(tailoring_accrued_at, NOW()),
+                ready_at = COALESCE(ready_at, NOW()),
+                ready_journal_entry_id = COALESCE(ready_journal_entry_id, $3)
+            WHERE id = $1
+            "#,
         )
-        .bind(order_id)
+        .bind(item.id)
+        .bind(newly_accrued)
+        .bind(ready_je_id)
         .execute(&mut **tx)
         .await
         .map_err(AppError::from_db_err)?;
 
-        for item in &order_full.items {
-            if item.tailor_share_dzd > 0 {
-                sqlx::query(
-                    r#"
-                    INSERT INTO tailor_ledger_entries (
-                        tailor_id, entry_type, amount_dzd, order_item_id, journal_entry_id, created_by_user_id
-                    ) VALUES ($1, $2, $3, $4, $5, $6)
-                    "#,
-                )
-                .bind(item.tailor_id)
-                .bind(TailorLedgerType::OrderAccrual)
-                .bind(item.tailor_share_dzd)
-                .bind(item.id)
-                .bind(je_id)
-                .bind(actor_user_id)
-                .execute(&mut **tx)
-                .await
-                .map_err(AppError::from_db_err)?;
-            }
+        if was_alteration {
+            sqlx::query(
+                r#"
+                INSERT INTO order_item_alteration_logs (
+                    order_id, order_item_id, event_kind, was_delivered_before, reason_note, actor_user_id
+                ) VALUES ($1, $2, 'ALTERATION_FINISHED', $3, NULL, $4)
+                "#,
+            )
+            .bind(order_id)
+            .bind(item.id)
+            .bind(item.delivered_at.is_some())
+            .bind(actor_user_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(AppError::from_db_err)?;
         }
-        ready_je_id = Some(je_id);
     }
 
     sqlx::query(
         r#"
         UPDATE orders
-        SET status = $2,
-            tailoring_accrued_at = CASE WHEN $3::UUID IS NOT NULL THEN NOW() ELSE tailoring_accrued_at END,
-            ready_journal_entry_id = COALESCE($3, ready_journal_entry_id)
+        SET tailoring_accrued_at = CASE WHEN $2::UUID IS NOT NULL THEN COALESCE(tailoring_accrued_at, NOW()) ELSE tailoring_accrued_at END,
+            ready_journal_entry_id = COALESCE(ready_journal_entry_id, $2)
         WHERE id = $1
         "#,
     )
     .bind(order_id)
-    .bind(req.status)
     .bind(ready_je_id)
     .execute(&mut **tx)
     .await
     .map_err(AppError::from_db_err)?;
+
+    let next_status = recompute_order_status_tx(tx, order_id).await?;
 
     record_audit_log(
         tx,
@@ -1475,11 +1709,326 @@ pub async fn update_order_status_tx(
         None,
         Some(serde_json::json!({ "status": current })),
         Some(serde_json::json!({
-            "status": req.status,
-            "wip_tailoring_accrued_dzd": tailor_share_total
+            "status": next_status,
+            "items_marked_ready": pending_items.len(),
+            "wip_tailoring_accrued_dzd": newly_accrued_tailor_total
         })),
     )
     .await?;
 
     fetch_order_with_items_tx(tx, order_id).await
 }
+
+/// Marks a SINGLE piece (`order_items`) as `READY` independently of sibling pieces.
+/// - From `IN_PROGRESS`: accrues ONLY this piece's `tailor_share_dzd` into `1235 WIP_TAILORING / 2200 TAILOR_PAYABLE`
+///   so Admin can allocate & pay the tailor immediately at settlement time without waiting for unfinished sibling pieces!
+/// - From `IN_ALTERATION`: finishes the free rework cycle with ZERO duplicate financial entry (`tailoring_accrued_at` already set).
+pub async fn mark_order_item_ready_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    actor_user_id: Uuid,
+    idempotency_key: Uuid,
+    order_id: Uuid,
+    item_id: Uuid,
+) -> Result<OrderWithItems, AppError> {
+    // Global Lock Order Level 2: lock parent order FOR UPDATE
+    let order_exists: Option<OrderStatus> =
+        sqlx::query_scalar("SELECT status FROM orders WHERE id = $1 FOR UPDATE")
+            .bind(order_id)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(AppError::from_db_err)?;
+
+    let order_status =
+        order_exists.ok_or_else(|| AppError::NotFound("الطلب غير موجود".to_string()))?;
+    if order_status == OrderStatus::Cancelled {
+        return Err(AppError::invalid_transition(
+            "الطلب ملغى ولا يمكن تجهيز قطعه",
+        ));
+    }
+
+    let order_full = fetch_order_with_items_tx(tx, order_id).await?;
+    let item = order_full
+        .items
+        .iter()
+        .find(|i| i.id == item_id)
+        .ok_or_else(|| AppError::NotFound("القطعة غير موجودة داخل هذا الطلب".to_string()))?;
+
+    if !can_mark_item_ready(item.item_status) {
+        return Err(AppError::invalid_transition(
+            "هذه القطعة جاهزة أو مُسلّمة مسبقاً ولا يمكن تجهيزها مرة أخرى",
+        ));
+    }
+
+    let was_alteration = item.item_status == OrderItemStatus::InAlteration;
+    let needs_accrual = item.tailoring_accrued_at.is_none();
+    let mut ready_je_id: Option<Uuid> = None;
+
+    if needs_accrual && item.tailor_share_dzd > 0 {
+        let je_id = JournalEntryBuilder::new(
+            JournalEventType::OrderItemReady,
+            format!(
+                "جاهزية قطعة #{} من الطلب #{} ({}): {}",
+                item.item_index,
+                order_full.order.order_number,
+                order_full.order.customer_name_snapshot,
+                item.description
+            ),
+            "ORDER_ITEM",
+            Some(item.id),
+            actor_user_id,
+            Some(idempotency_key),
+        )
+        .debit(coa::WIP_TAILORING, item.tailor_share_dzd, None)
+        .credit(coa::TAILOR_PAYABLE, item.tailor_share_dzd, None)
+        .post(tx)
+        .await?;
+
+        sqlx::query(
+            r#"
+            INSERT INTO tailor_ledger_entries (
+                tailor_id, entry_type, amount_dzd, order_item_id, journal_entry_id, created_by_user_id
+            ) VALUES ($1, $2, $3, $4, $5, $6)
+            "#,
+        )
+        .bind(item.tailor_id)
+        .bind(TailorLedgerType::OrderAccrual)
+        .bind(item.tailor_share_dzd)
+        .bind(item.id)
+        .bind(je_id)
+        .bind(actor_user_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(AppError::from_db_err)?;
+
+        ready_je_id = Some(je_id);
+    }
+
+    sqlx::query(
+        r#"
+        UPDATE order_items
+        SET item_status = 'READY',
+            wip_tailoring_cost_dzd = CASE WHEN $2 THEN tailor_share_dzd ELSE wip_tailoring_cost_dzd END,
+            tailoring_accrued_at = COALESCE(tailoring_accrued_at, NOW()),
+            ready_at = COALESCE(ready_at, NOW()),
+            ready_journal_entry_id = COALESCE(ready_journal_entry_id, $3)
+        WHERE id = $1
+        "#,
+    )
+    .bind(item.id)
+    .bind(needs_accrual)
+    .bind(ready_je_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(AppError::from_db_err)?;
+
+    if was_alteration {
+        sqlx::query(
+            r#"
+            INSERT INTO order_item_alteration_logs (
+                order_id, order_item_id, event_kind, was_delivered_before, reason_note, actor_user_id
+            ) VALUES ($1, $2, 'ALTERATION_FINISHED', $3, NULL, $4)
+            "#,
+        )
+        .bind(order_id)
+        .bind(item.id)
+        .bind(item.delivered_at.is_some())
+        .bind(actor_user_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(AppError::from_db_err)?;
+    }
+
+    let next_order_status = recompute_order_status_tx(tx, order_id).await?;
+
+    record_audit_log(
+        tx,
+        Some(actor_user_id),
+        if was_alteration {
+            "ORDER_ITEM_ALTERATION_FINISHED"
+        } else {
+            "ORDER_ITEM_MARKED_READY"
+        },
+        "ORDER_ITEM",
+        Some(item.id),
+        None,
+        Some(serde_json::json!({ "item_status": item.item_status })),
+        Some(serde_json::json!({
+            "item_status": "READY",
+            "order_status": next_order_status,
+            "wip_tailoring_accrued_dzd": if needs_accrual { item.tailor_share_dzd } else { 0 }
+        })),
+    )
+    .await?;
+
+    fetch_order_with_items_tx(tx, order_id).await
+}
+
+/// Sends a `READY` (pre-delivery fitting) or `DELIVERED` (post-delivery return) item back
+/// to the workshop for free alteration (`IN_ALTERATION`).
+/// Strictly ZERO financial mutation — preserves all revenue, COGS, WIP, and tailor balances!
+pub async fn send_item_to_alteration_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    actor_user_id: Uuid,
+    order_id: Uuid,
+    item_id: Uuid,
+    req: &SendItemAlterationRequest,
+) -> Result<OrderWithItems, AppError> {
+    let clean_reason = req.reason.trim();
+    if clean_reason.chars().count() < 3 {
+        return Err(AppError::validation(
+            "سبب التعديل إجباري (3 أحرف على الأقل، مثلاً: تقصير أو تضييق)",
+        ));
+    }
+
+    let order_status: OrderStatus =
+        sqlx::query_scalar("SELECT status FROM orders WHERE id = $1 FOR UPDATE")
+            .bind(order_id)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(AppError::from_db_err)?
+            .ok_or_else(|| AppError::NotFound("الطلب غير موجود".to_string()))?;
+
+    if order_status == OrderStatus::Cancelled {
+        return Err(AppError::invalid_transition(
+            "لا يمكن إرجاع قطعة للتعديل في طلب ملغى",
+        ));
+    }
+
+    let order_full = fetch_order_with_items_tx(tx, order_id).await?;
+    let item = order_full
+        .items
+        .iter()
+        .find(|i| i.id == item_id)
+        .ok_or_else(|| AppError::NotFound("القطعة غير موجودة داخل هذا الطلب".to_string()))?;
+
+    if !can_send_item_to_alteration(item.item_status) {
+        return Err(AppError::invalid_transition(
+            "يمكن إرجاع القطعة للتعديل فقط عندما تكون جاهزة أو مُسلّمة",
+        ));
+    }
+
+    let was_delivered_before = item.delivered_at.is_some();
+
+    sqlx::query(
+        r#"
+        UPDATE order_items
+        SET item_status = 'IN_ALTERATION',
+            alteration_count = alteration_count + 1,
+            last_alteration_note = $2
+        WHERE id = $1
+        "#,
+    )
+    .bind(item.id)
+    .bind(clean_reason)
+    .execute(&mut **tx)
+    .await
+    .map_err(AppError::from_db_err)?;
+
+    sqlx::query(
+        r#"
+        INSERT INTO order_item_alteration_logs (
+            order_id, order_item_id, event_kind, was_delivered_before, reason_note, actor_user_id
+        ) VALUES ($1, $2, 'SENT_TO_ALTERATION', $3, $4, $5)
+        "#,
+    )
+    .bind(order_id)
+    .bind(item.id)
+    .bind(was_delivered_before)
+    .bind(clean_reason)
+    .bind(actor_user_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(AppError::from_db_err)?;
+
+    let next_order_status = recompute_order_status_tx(tx, order_id).await?;
+
+    record_audit_log(
+        tx,
+        Some(actor_user_id),
+        "ORDER_ITEM_SENT_TO_ALTERATION",
+        "ORDER_ITEM",
+        Some(item.id),
+        Some(clean_reason),
+        Some(serde_json::json!({ "item_status": item.item_status })),
+        Some(serde_json::json!({
+            "item_status": "IN_ALTERATION",
+            "was_delivered_before": was_delivered_before,
+            "order_status": next_order_status
+        })),
+    )
+    .await?;
+
+    fetch_order_with_items_tx(tx, order_id).await
+}
+
+/// Hands back an ALREADY-DELIVERED item after its post-delivery alteration finished (`READY -> DELIVERED`).
+/// Strictly ZERO financial mutation — financial settlement happened on initial delivery!
+pub async fn redeliver_altered_item_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    actor_user_id: Uuid,
+    order_id: Uuid,
+    item_id: Uuid,
+) -> Result<OrderWithItems, AppError> {
+    let _order_status: OrderStatus =
+        sqlx::query_scalar("SELECT status FROM orders WHERE id = $1 FOR UPDATE")
+            .bind(order_id)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(AppError::from_db_err)?
+            .ok_or_else(|| AppError::NotFound("الطلب غير موجود".to_string()))?;
+
+    let order_full = fetch_order_with_items_tx(tx, order_id).await?;
+    let item = order_full
+        .items
+        .iter()
+        .find(|i| i.id == item_id)
+        .ok_or_else(|| AppError::NotFound("القطعة غير موجودة داخل هذا الطلب".to_string()))?;
+
+    if item.delivered_at.is_none() || item.item_status != OrderItemStatus::Ready {
+        return Err(AppError::invalid_transition(
+            "إعادة التسليم بعد التعديل تخص فقط قطعة مُسلّمة سابقاً وجاهزة بعد التعديل",
+        ));
+    }
+
+    sqlx::query(
+        r#"
+        UPDATE order_items
+        SET item_status = 'DELIVERED',
+            last_redelivered_at = NOW()
+        WHERE id = $1
+        "#,
+    )
+    .bind(item.id)
+    .execute(&mut **tx)
+    .await
+    .map_err(AppError::from_db_err)?;
+
+    sqlx::query(
+        r#"
+        INSERT INTO order_item_alteration_logs (
+            order_id, order_item_id, event_kind, was_delivered_before, reason_note, actor_user_id
+        ) VALUES ($1, $2, 'REDELIVERED_AFTER_ALTERATION', TRUE, NULL, $3)
+        "#,
+    )
+    .bind(order_id)
+    .bind(item.id)
+    .bind(actor_user_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(AppError::from_db_err)?;
+
+    record_audit_log(
+        tx,
+        Some(actor_user_id),
+        "ORDER_ITEM_REDELIVERED_AFTER_ALTERATION",
+        "ORDER_ITEM",
+        Some(item.id),
+        None,
+        Some(serde_json::json!({ "item_status": "READY" })),
+        Some(serde_json::json!({ "item_status": "DELIVERED" })),
+    )
+    .await?;
+
+    fetch_order_with_items_tx(tx, order_id).await
+}
+

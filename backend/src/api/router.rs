@@ -69,6 +69,22 @@ pub fn build_router(state: AppState) -> Router {
             patch(orders::update_order_status),
         )
         .route("/api/v1/orders/{id}/deliver", post(orders::deliver_order))
+        .route(
+            "/api/v1/orders/{id}/deliver-items",
+            post(orders::deliver_order_items),
+        )
+        .route(
+            "/api/v1/orders/{id}/items/{item_id}/ready",
+            post(orders::mark_order_item_ready),
+        )
+        .route(
+            "/api/v1/orders/{id}/items/{item_id}/alteration",
+            post(orders::send_item_to_alteration),
+        )
+        .route(
+            "/api/v1/orders/{id}/items/{item_id}/redeliver",
+            post(orders::redeliver_altered_item),
+        )
         .route("/api/v1/orders/{id}/cancel", post(orders::cancel_order))
         // Ready-Made Abayas (Case 4 + Day-0 Opening Stock)
         .route("/api/v1/ready-made", get(ready_made::list_ready_made))

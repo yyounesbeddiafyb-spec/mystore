@@ -2,7 +2,9 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::domain::roles::{OrderItemKind, OrderStatus, OrderType, ReadyMadeStatus};
+use crate::domain::roles::{
+    OrderItemKind, OrderItemStatus, OrderStatus, OrderType, ReadyMadeStatus,
+};
 
 #[derive(Debug, Serialize)]
 pub struct AdminFabricDto {
@@ -25,6 +27,8 @@ pub struct AdminOrderItemDto {
     pub id: Uuid,
     pub item_index: i16,
     pub item_kind: OrderItemKind,
+    pub item_status: OrderItemStatus,
+    pub is_delivered: bool,
     pub description: String,
     pub fabric_id: Option<Uuid>,
     pub fabric_name: Option<String>,
@@ -36,6 +40,11 @@ pub struct AdminOrderItemDto {
     pub tailoring_price_dzd: i64,
     pub shop_share_dzd: i64,
     pub tailor_share_dzd: i64,
+    pub ready_at: Option<DateTime<Utc>>,
+    pub delivered_at: Option<DateTime<Utc>>,
+    pub alteration_count: i32,
+    pub last_alteration_note: Option<String>,
+    pub last_redelivered_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -54,12 +63,19 @@ pub struct AdminOrderDto {
     pub tailor_share_total_dzd: i64,
     pub fabric_cogs_dzd: i64,
     pub deposit_paid_dzd: i64,
+    pub unapplied_deposit_dzd: i64,
+    pub delivered_items_total_dzd: i64,
+    pub remaining_items_total_dzd: i64,
     pub remaining_before_delivery_dzd: i64,
     pub delivery_cash_paid_dzd: i64,
     pub delivery_concession_dzd: i64,
     pub concession_reason: Option<String>,
     pub debt_created_dzd: i64,
     pub due_date: Option<NaiveDate>,
+    pub hold_until_date: Option<NaiveDate>,
+    pub ready_items_count: i32,
+    pub delivered_items_count: i32,
+    pub in_alteration_items_count: i32,
     pub notes: Option<String>,
     pub items: Vec<AdminOrderItemDto>,
     pub delivered_at: Option<DateTime<Utc>>,

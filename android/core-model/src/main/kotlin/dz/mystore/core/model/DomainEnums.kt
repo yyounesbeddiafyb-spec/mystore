@@ -28,7 +28,17 @@ enum class OrderItemKind(val labelAr: String) {
 enum class OrderStatus(val labelAr: String) {
     @SerialName("IN_PROGRESS") IN_PROGRESS("قيد التفصيل"),
     @SerialName("READY_FOR_PICKUP") READY_FOR_PICKUP("جاهز للتسليم"),
+    @SerialName("PARTIALLY_DELIVERED") PARTIALLY_DELIVERED("مُسلّم جزئياً"),
     @SerialName("DELIVERED") DELIVERED("تم التسليم"),
+    @SerialName("CANCELLED") CANCELLED("ملغى")
+}
+
+@Serializable
+enum class OrderItemStatus(val labelAr: String) {
+    @SerialName("IN_PROGRESS") IN_PROGRESS("قيد التنفيذ"),
+    @SerialName("READY") READY("جاهز"),
+    @SerialName("IN_ALTERATION") IN_ALTERATION("قيد التعديل"),
+    @SerialName("DELIVERED") DELIVERED("مُسلّم"),
     @SerialName("CANCELLED") CANCELLED("ملغى")
 }
 

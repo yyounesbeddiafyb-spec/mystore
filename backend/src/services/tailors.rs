@@ -21,7 +21,7 @@ use crate::db::{
 use crate::domain::{
     pricing::{split_tailor_decrease, split_tailor_increase},
     roles::{
-        JournalEventType, OrderStatus, OrderType, ReadyMadeStatus, TailorCompType,
+        JournalEventType, OrderItemStatus, OrderType, ReadyMadeStatus, TailorCompType,
         TailorLedgerType, UserRole,
     },
 };
@@ -482,9 +482,17 @@ pub async fn allocate_tailor_work_tx(
         Option<Uuid>,
         Option<Uuid>,
     ) = if source_type == "ORDER_ITEM" {
-        let row_opt: Option<(Uuid, OrderStatus, String, i64)> = sqlx::query_as(
+        #[derive(FromRow)]
+        struct AllocOrderItemRow {
+            item_status: OrderItemStatus,
+            delivered_at: Option<DateTime<Utc>>,
+            description: String,
+            wip_tailoring_cost_dzd: i64,
+        }
+
+        let row_opt: Option<AllocOrderItemRow> = sqlx::query_as(
             r#"
-            SELECT o.id, o.status, oi.description, oi.wip_tailoring_cost_dzd
+            SELECT oi.item_status, oi.delivered_at, oi.description, oi.wip_tailoring_cost_dzd
             FROM order_items oi
             JOIN orders o ON o.id = oi.order_id
             WHERE oi.id = $1
@@ -496,8 +504,12 @@ pub async fn allocate_tailor_work_tx(
         .await
         .map_err(AppError::from_db_err)?;
 
-        let (_order_id, order_status, item_desc, wip_cost) =
-            row_opt.ok_or_else(|| AppError::NotFound("بند الطلب غير موجود".to_string()))?;
+        let AllocOrderItemRow {
+            item_status,
+            delivered_at: item_delivered_at,
+            description: item_desc,
+            wip_tailoring_cost_dzd: wip_cost,
+        } = row_opt.ok_or_else(|| AppError::NotFound("بند الطلب غير موجود".to_string()))?;
 
         // Check not already allocated
         let already_alloc: bool = sqlx::query_scalar(
@@ -531,46 +543,50 @@ pub async fn allocate_tailor_work_tx(
 
         let pool_amt = pool_amt_opt.ok_or_else(|| AppError::Unprocessable {
             code: "WORK_NOT_ACCRUED_YET",
-            message: "لم يتم ترحيل خياطة هذا البند بعد (انقل الطلب إلى جاهز أو مسلّم أولاً)".to_string(),
+            message: "لم يتم ترحيل خياطة هذا البند بعد (انقل القطعة أو الطلب إلى جاهز أو مسلّم أولاً)".to_string(),
         })?;
 
-        // Determine exact offset account for Atelier Retained share based on order state
-        let (offset_acct, rm_adjust_id) = match order_status {
-            OrderStatus::ReadyForPickup => {
-                if wip_cost < pool_amt {
-                    return Err(AppError::Internal(
-                        "تعارض في رصيد خياطة قيد التسليم (WIP)".to_string(),
-                    ));
+        // Determine exact offset account for Atelier Retained share based on per-item delivery/lifecycle state
+        let (offset_acct, rm_adjust_id) = if item_delivered_at.is_some() {
+            (coa::TAILORING_COGS, None)
+        } else {
+            match item_status {
+                OrderItemStatus::Ready | OrderItemStatus::InAlteration => {
+                    if wip_cost < pool_amt {
+                        return Err(AppError::Internal(
+                            "تعارض في رصيد خياطة قيد التسليم (WIP)".to_string(),
+                        ));
+                    }
+                    (coa::WIP_TAILORING, None)
                 }
-                (coa::WIP_TAILORING, None)
-            }
-            OrderStatus::Delivered => (coa::TAILORING_COGS, None),
-            OrderStatus::Cancelled => {
-                // Check if converted into Ready-Made Abaya (Lock Level 3)
-                let rm_opt: Option<(Uuid, ReadyMadeStatus)> = sqlx::query_as(
-                    "SELECT id, status FROM ready_made_abayas WHERE source_order_item_id = $1 FOR UPDATE",
-                )
-                .bind(req.source_id)
-                .fetch_optional(&mut **tx)
-                .await
-                .map_err(AppError::from_db_err)?;
+                OrderItemStatus::Delivered => (coa::TAILORING_COGS, None),
+                OrderItemStatus::Cancelled => {
+                    // Check if converted into Ready-Made Abaya (Lock Level 3)
+                    let rm_opt: Option<(Uuid, ReadyMadeStatus)> = sqlx::query_as(
+                        "SELECT id, status FROM ready_made_abayas WHERE source_order_item_id = $1 FOR UPDATE",
+                    )
+                    .bind(req.source_id)
+                    .fetch_optional(&mut **tx)
+                    .await
+                    .map_err(AppError::from_db_err)?;
 
-                match rm_opt {
-                    Some((rm_id, ReadyMadeStatus::InStock)) => {
-                        (coa::READY_MADE_INVENTORY, Some(rm_id))
+                    match rm_opt {
+                        Some((rm_id, ReadyMadeStatus::InStock)) => {
+                            (coa::READY_MADE_INVENTORY, Some(rm_id))
+                        }
+                        Some((_rm_id, ReadyMadeStatus::Sold)) => (coa::READY_MADE_COGS, None),
+                        Some((_rm_id, ReadyMadeStatus::Damaged)) => {
+                            (coa::DAMAGED_READY_MADE_LOSS, None)
+                        }
+                        None => (coa::SPOILED_CUT_FABRIC_LOSS, None),
                     }
-                    Some((_rm_id, ReadyMadeStatus::Sold)) => (coa::READY_MADE_COGS, None),
-                    Some((_rm_id, ReadyMadeStatus::Damaged)) => {
-                        (coa::DAMAGED_READY_MADE_LOSS, None)
-                    }
-                    None => (coa::SPOILED_CUT_FABRIC_LOSS, None),
                 }
-            }
-            OrderStatus::InProgress => {
-                return Err(AppError::Unprocessable {
-                    code: "ORDER_NOT_READY",
-                    message: "الطلب ما زال قيد التنفيذ ولم يُجهّز بعد".to_string(),
-                });
+                OrderItemStatus::InProgress => {
+                    return Err(AppError::Unprocessable {
+                        code: "ORDER_NOT_READY",
+                        message: "هذه القطعة ما زالت قيد التنفيذ ولم تُجهّز بعد".to_string(),
+                    });
+                }
             }
         };
 

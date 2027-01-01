@@ -1,20 +1,38 @@
-use crate::domain::roles::{DebtStatus, OrderStatus, ReadyMadeStatus};
+use crate::domain::roles::{DebtStatus, OrderItemStatus, OrderStatus, ReadyMadeStatus};
 
-/// Validates legal state transitions for Orders (Cases 1, 2, 3).
+/// Validates legal state transitions for Orders (Cases 1, 2, 3, and Mixed).
 pub fn can_transition_order(from: OrderStatus, to: OrderStatus) -> bool {
     matches!(
         (from, to),
         (OrderStatus::InProgress, OrderStatus::ReadyForPickup)
+            | (OrderStatus::InProgress, OrderStatus::PartiallyDelivered)
             | (OrderStatus::InProgress, OrderStatus::Delivered)
             | (OrderStatus::InProgress, OrderStatus::Cancelled)
+            | (OrderStatus::ReadyForPickup, OrderStatus::PartiallyDelivered)
             | (OrderStatus::ReadyForPickup, OrderStatus::Delivered)
             | (OrderStatus::ReadyForPickup, OrderStatus::Cancelled)
+            | (OrderStatus::PartiallyDelivered, OrderStatus::PartiallyDelivered)
+            | (OrderStatus::PartiallyDelivered, OrderStatus::Delivered)
+            | (OrderStatus::PartiallyDelivered, OrderStatus::Cancelled)
     )
 }
 
 /// Validates whether an order can still receive additional deposit payments.
 pub fn can_add_order_deposit(status: OrderStatus) -> bool {
-    matches!(status, OrderStatus::InProgress | OrderStatus::ReadyForPickup)
+    matches!(
+        status,
+        OrderStatus::InProgress | OrderStatus::ReadyForPickup | OrderStatus::PartiallyDelivered
+    )
+}
+
+/// Validates whether an individual order item can be marked READY.
+pub fn can_mark_item_ready(status: OrderItemStatus) -> bool {
+    matches!(status, OrderItemStatus::InProgress | OrderItemStatus::InAlteration)
+}
+
+/// Validates whether an individual order item can be sent back for free alteration/rework.
+pub fn can_send_item_to_alteration(status: OrderItemStatus) -> bool {
+    matches!(status, OrderItemStatus::Ready | OrderItemStatus::Delivered)
 }
 
 /// Validates legal state transitions for Ready-Made Abayas (Case 4).

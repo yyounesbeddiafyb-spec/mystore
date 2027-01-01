@@ -12,21 +12,21 @@ use crate::db::{
 };
 use crate::domain::{
     roles::{
-        CancellationFabricAction, FabricMovementType, JournalEventType, OrderStatus, PaymentKind,
-        ReadyMadeStatus, TailorLedgerType,
+        CancellationFabricAction, FabricMovementType, JournalEventType, OrderItemStatus,
+        OrderStatus, PaymentKind, ReadyMadeStatus, TailorLedgerType,
     },
     state_machine::can_transition_order,
 };
 use crate::error::AppError;
 use crate::ledger::{JournalEntryBuilder, coa};
-use crate::services::orders::{OrderWithItems, fetch_order_with_items_tx};
+use crate::services::orders::{OrderItemRow, OrderWithItems, fetch_order_with_items_tx};
 
-/// Cancels an open Order (`IN_PROGRESS | READY_FOR_PICKUP -> CANCELLED`) — allowed for Workers & Admins.
+/// Cancels an open Order (`IN_PROGRESS | READY_FOR_PICKUP | PARTIALLY_DELIVERED`) — allowed for Workers & Admins.
 /// Handles:
-/// - Flexible Deposit settlement (`FULL_REFUND`, `PARTIAL_REFUND`, `FORFEIT_ALL`)
+/// - Cancelling ONLY remaining undelivered items (preserving any already-delivered items on `PARTIALLY_DELIVERED` orders)
+/// - Flexible settlement of remaining `unapplied_deposit_dzd` (`FULL_REFUND`, `PARTIAL_REFUND`, `FORFEIT_ALL`)
 /// - Per-item Fabric disposition (`RETURN_TO_STOCK`, `SPOILED_CUT_LOSS`, `CONVERTED_TO_READY_MADE`)
-/// - `tailor_work_completed` accrual (`Dr 5030 / Cr 2200` + `tailor_ledger_entries`) when sewing was done
-///   and item was not converted to Ready-Made (closing ATK-05!)
+/// - Per-item `tailoring_accrued_at` awareness (clears `1235 WIP_TAILORING` for already-ready items without double-accruing `2200`)
 pub async fn cancel_order_tx(
     tx: &mut Transaction<'_, Postgres>,
     actor_user_id: Uuid,
@@ -52,15 +52,27 @@ pub async fn cancel_order_tx(
 
     if !can_transition_order(locked_status, OrderStatus::Cancelled) {
         return Err(AppError::invalid_transition(
-            "الطلب مُسلّم أو ملغى مسبقاً ولا يمكن إلغاؤه",
+            "الطلب مُسلّم بالكامل أو ملغى مسبقاً ولا يمكن إلغاؤه",
         ));
     }
 
     let order_full = fetch_order_with_items_tx(tx, order_id).await?;
     let order = &order_full.order;
 
-    // 1. Compute deposit refund vs forfeit
-    let deposit = order.deposit_paid_dzd;
+    let cancellable_items: Vec<&OrderItemRow> = order_full
+        .items
+        .iter()
+        .filter(|i| i.delivered_at.is_none() && i.item_status != OrderItemStatus::Cancelled)
+        .collect();
+
+    if cancellable_items.is_empty() {
+        return Err(AppError::invalid_transition(
+            "لا توجد قطع متبقية قابلة للإلغاء في هذا الطلب",
+        ));
+    }
+
+    // 1. Compute remaining unapplied deposit refund vs forfeit
+    let deposit = order.unapplied_deposit_dzd;
     let (refund_dzd, forfeit_dzd) = match req.deposit_action {
         DepositCancelAction::FullRefund => (deposit, 0),
         DepositCancelAction::ForfeitAll => (0, deposit),
@@ -73,7 +85,7 @@ pub async fn cancel_order_tx(
                 .as_i64();
             if ref_amt > deposit {
                 return Err(AppError::validation(
-                    "مبلغ الإرجاع لا يمكن أن يتجاوز العربون المقبوض",
+                    "مبلغ الإرجاع لا يمكن أن يتجاوز رصيد العربون المتبقي",
                 ));
             }
             (ref_amt, deposit - ref_amt)
@@ -91,23 +103,26 @@ pub async fn cancel_order_tx(
     let mut total_rm_fabric_dzd: i64 = 0;
     let mut total_rm_tailoring_dzd: i64 = 0;
     let mut total_cancel_tailor_loss_dzd: i64 = 0;
+    let mut total_wip_tailoring_cleared: i64 = 0;
+    let mut total_tailor_payable_accrued: i64 = 0;
+    let mut cancelled_items_total_dzd: i64 = 0;
 
-    // Track planned actions per item for DB persistence after journal posting
     struct ItemCancelPlan<'a> {
-        item: &'a crate::services::orders::OrderItemRow,
+        item: &'a OrderItemRow,
+        was_accrued: bool,
         action: CancellationFabricAction,
         ready_made_title: Option<String>,
         ready_made_size: Option<String>,
         suggested_price: Option<i64>,
         cancel_tailor_payable_dzd: i64,
-        returned_new_balance: Option<(i64, i64, i64)>, // (new_cm, new_val, new_avg)
+        returned_new_balance: Option<(i64, i64, i64)>,
     }
 
-    let mut plans: Vec<ItemCancelPlan<'_>> = Vec::with_capacity(order_full.items.len());
+    let mut plans: Vec<ItemCancelPlan<'_>> = Vec::with_capacity(cancellable_items.len());
 
     // First lock & return any RETURN_TO_STOCK fabrics in deterministic sorted order (Level 4)
     let mut return_items: Vec<(Uuid, Uuid, i64, i64)> = Vec::new();
-    for item in &order_full.items {
+    for item in &cancellable_items {
         if let Some(fid) = item.fabric_id {
             let disp = disp_map.get(&item.id).ok_or_else(|| {
                 AppError::validation(format!(
@@ -121,7 +136,12 @@ pub async fn cancel_order_tx(
                 ));
             }
             if disp.action == CancellationFabricAction::ReturnToStock {
-                return_items.push((fid, item.id, i64::from(item.length_cm), item.fabric_cost_total_dzd));
+                return_items.push((
+                    fid,
+                    item.id,
+                    i64::from(item.length_cm),
+                    item.fabric_cost_total_dzd,
+                ));
             }
         }
     }
@@ -133,10 +153,15 @@ pub async fn cancel_order_tx(
         returned_balances.insert(item_id, (new_cm, new_val, new_avg));
     }
 
-    let was_ready = locked_status == OrderStatus::ReadyForPickup;
-    let mut total_wip_tailoring_cleared: i64 = 0;
+    let mut any_item_accrued_before = false;
 
-    for item in &order_full.items {
+    for item in &cancellable_items {
+        cancelled_items_total_dzd += item.fabric_sale_total_dzd + item.tailoring_price_dzd;
+        let was_accrued = item.tailoring_accrued_at.is_some();
+        if was_accrued {
+            any_item_accrued_before = true;
+        }
+
         let (action, rm_title, rm_size, rm_price) = if item.fabric_id.is_some() {
             let disp = disp_map[&item.id];
             (
@@ -151,7 +176,7 @@ pub async fn cancel_order_tx(
 
         let mut cancel_tailor_payable = 0;
 
-        if was_ready {
+        if was_accrued {
             total_wip_tailoring_cleared += item.wip_tailoring_cost_dzd;
             match action {
                 CancellationFabricAction::ReturnToStock => {
@@ -180,6 +205,7 @@ pub async fn cancel_order_tx(
                     if req.tailoring_completed {
                         cancel_tailor_payable = item.tailor_share_dzd;
                         total_cancel_tailor_loss_dzd += cancel_tailor_payable;
+                        total_tailor_payable_accrued += cancel_tailor_payable;
                     }
                 }
                 CancellationFabricAction::SpoiledCutLoss => {
@@ -187,18 +213,19 @@ pub async fn cancel_order_tx(
                     if req.tailoring_completed {
                         cancel_tailor_payable = item.tailor_share_dzd;
                         total_cancel_tailor_loss_dzd += cancel_tailor_payable;
+                        total_tailor_payable_accrued += cancel_tailor_payable;
                     }
                 }
                 CancellationFabricAction::ConvertedToReadyMade => {
                     total_rm_fabric_dzd += item.fabric_cost_total_dzd;
                     total_rm_tailoring_dzd += item.tailor_share_dzd;
-                    // Tailor payable is capitalized into Ready-Made Inventory (1220), not lost in 5030
+                    total_tailor_payable_accrued += item.tailor_share_dzd;
                 }
                 CancellationFabricAction::None => {
-                    // Case 3 (TAILORING_ONLY) or fabric-less Bricole
                     if req.tailoring_completed {
                         cancel_tailor_payable = item.tailor_share_dzd;
                         total_cancel_tailor_loss_dzd += cancel_tailor_payable;
+                        total_tailor_payable_accrued += cancel_tailor_payable;
                     }
                 }
             }
@@ -206,6 +233,7 @@ pub async fn cancel_order_tx(
 
         plans.push(ItemCancelPlan {
             item,
+            was_accrued,
             action,
             ready_made_title: rm_title,
             ready_made_size: rm_size,
@@ -220,12 +248,8 @@ pub async fn cancel_order_tx(
         lock_cashbox_advisory(tx).await?;
     }
 
-    let total_wip_cleared = total_return_to_stock_dzd + total_spoiled_fabric_dzd + total_rm_fabric_dzd;
-    let total_tailor_payable_accrued = if was_ready {
-        0
-    } else {
-        total_rm_tailoring_dzd + total_cancel_tailor_loss_dzd
-    };
+    let total_wip_cleared =
+        total_return_to_stock_dzd + total_spoiled_fabric_dzd + total_rm_fabric_dzd;
 
     let jb = JournalEntryBuilder::new(
         JournalEventType::OrderCancelled,
@@ -238,7 +262,7 @@ pub async fn cancel_order_tx(
         actor_user_id,
         Some(idempotency_key),
     )
-    // Deposit settlement
+    // Remaining deposit settlement
     .debit(coa::DEFERRED_DEPOSITS, deposit, None)
     .credit(coa::CASHBOX, refund_dzd, Some("إرجاع عربون للزبون"))
     .credit(coa::FORFEITED_DEPOSIT_REV, forfeit_dzd, Some("تعويض إلغاء"))
@@ -264,25 +288,37 @@ pub async fn cancel_order_tx(
         None
     };
 
-    let any_tailor_work = was_ready || req.tailoring_completed || total_rm_tailoring_dzd > 0;
+    let any_tailor_work =
+        any_item_accrued_before || req.tailoring_completed || total_rm_tailoring_dzd > 0;
+    let final_order_status = if order.delivered_items_total_dzd > 0 {
+        OrderStatus::Delivered
+    } else {
+        OrderStatus::Cancelled
+    };
 
     sqlx::query(
         r#"
         UPDATE orders
-        SET status = 'CANCELLED',
+        SET status = $2,
+            unapplied_deposit_dzd = 0,
+            cancelled_items_total_dzd = cancelled_items_total_dzd + $3,
+            hold_until_date = NULL,
             cancelled_at = NOW(),
-            cancelled_by_user_id = $2,
-            cancellation_reason = $3,
-            deposit_refunded_dzd = $4,
-            deposit_forfeited_dzd = $5,
-            tailor_work_completed = $6,
-            cancellation_tailor_payable_dzd = $7,
-            cancellation_journal_entry_id = $8,
-            tailoring_accrued_at = CASE WHEN $6 THEN COALESCE(tailoring_accrued_at, NOW()) ELSE tailoring_accrued_at END
+            cancelled_by_user_id = $4,
+            cancellation_reason = $5,
+            deposit_refunded_dzd = deposit_refunded_dzd + $6,
+            deposit_forfeited_dzd = deposit_forfeited_dzd + $7,
+            tailor_work_completed = $8,
+            cancellation_tailor_payable_dzd = cancellation_tailor_payable_dzd + $9,
+            cancellation_journal_entry_id = $10,
+            tailoring_accrued_at = CASE WHEN $8 THEN COALESCE(tailoring_accrued_at, NOW()) ELSE tailoring_accrued_at END,
+            updated_at = NOW()
         WHERE id = $1
         "#,
     )
     .bind(order.id)
+    .bind(final_order_status)
+    .bind(cancelled_items_total_dzd)
     .bind(actor_user_id)
     .bind(clean_reason)
     .bind(refund_dzd)
@@ -295,16 +331,18 @@ pub async fn cancel_order_tx(
     .map_err(AppError::from_db_err)?;
 
     for plan in &plans {
-        let item_work_done = was_ready
+        let item_work_done = plan.was_accrued
             || req.tailoring_completed
             || plan.action == CancellationFabricAction::ConvertedToReadyMade;
         sqlx::query(
             r#"
             UPDATE order_items
-            SET cancellation_fabric_action = $2,
+            SET item_status = 'CANCELLED',
+                cancellation_fabric_action = $2,
                 tailor_work_completed = $3,
                 cancellation_tailor_payable_dzd = $4,
-                wip_tailoring_cost_dzd = 0
+                wip_tailoring_cost_dzd = 0,
+                tailoring_accrued_at = CASE WHEN $3 THEN COALESCE(tailoring_accrued_at, NOW()) ELSE tailoring_accrued_at END
             WHERE id = $1
             "#,
         )
@@ -317,7 +355,6 @@ pub async fn cancel_order_tx(
         .map_err(AppError::from_db_err)?;
 
         if let Some(je_id) = je_id_opt {
-            // Return fabric movement
             if let (Some(fid), Some((new_cm, new_val, new_avg))) =
                 (plan.item.fabric_id, plan.returned_new_balance)
             {
@@ -345,7 +382,6 @@ pub async fn cancel_order_tx(
                 .map_err(AppError::from_db_err)?;
             }
 
-            // Convert cancelled item into Ready-Made Abaya stock
             if plan.action == CancellationFabricAction::ConvertedToReadyMade
                 && let Some(fid) = plan.item.fabric_id
             {
@@ -355,7 +391,7 @@ pub async fn cancel_order_tx(
                     .filter(|s| !s.trim().is_empty())
                     .unwrap_or(&plan.item.description);
 
-                let carried_atelier_retained = if was_ready {
+                let carried_atelier_retained = if plan.was_accrued {
                     (plan.item.tailor_share_dzd - plan.item.wip_tailoring_cost_dzd).max(0)
                 } else {
                     0
@@ -392,7 +428,7 @@ pub async fn cancel_order_tx(
                 .await
                 .map_err(AppError::from_db_err)?;
 
-                if !was_ready && plan.item.tailor_share_dzd > 0 {
+                if !plan.was_accrued && plan.item.tailor_share_dzd > 0 {
                     sqlx::query(
                         r#"
                         INSERT INTO tailor_ledger_entries (
@@ -410,8 +446,7 @@ pub async fn cancel_order_tx(
                     .await
                     .map_err(AppError::from_db_err)?;
                 }
-            } else if !was_ready && plan.cancel_tailor_payable_dzd > 0 {
-                // Completed tailoring on cancelled non-ready-made item
+            } else if !plan.was_accrued && plan.cancel_tailor_payable_dzd > 0 {
                 sqlx::query(
                     r#"
                     INSERT INTO tailor_ledger_entries (
@@ -462,7 +497,8 @@ pub async fn cancel_order_tx(
         Some(clean_reason),
         Some(serde_json::json!({ "status": locked_status })),
         Some(serde_json::json!({
-            "status": "CANCELLED",
+            "status": final_order_status,
+            "cancelled_items_count": plans.len(),
             "deposit_refunded_dzd": refund_dzd,
             "deposit_forfeited_dzd": forfeit_dzd,
             "tailor_work_completed": any_tailor_work

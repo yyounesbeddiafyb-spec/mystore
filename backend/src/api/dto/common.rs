@@ -204,6 +204,28 @@ pub struct DeliverOrderRequest {
     pub notes: Option<String>,
 }
 
+/// Partial or full delivery of selected undelivered items in an order (`POST /api/v1/orders/{id}/deliver-items`).
+#[derive(Debug, Serialize, Deserialize)]
+pub struct DeliverOrderItemsRequest {
+    pub item_ids: Vec<Uuid>,
+    #[serde(default)]
+    pub delivery_cash_paid_dzd: NonNegativeDzd,
+    #[serde(default)]
+    pub delivery_concession_dzd: NonNegativeDzd,
+    pub concession_reason: Option<String>,
+    #[serde(default)]
+    pub debt_created_dzd: NonNegativeDzd,
+    pub debt_due_date: Option<NaiveDate>,
+    pub hold_until_date: Option<NaiveDate>,
+    pub notes: Option<String>,
+}
+
+/// Free alteration / rework request for a READY or DELIVERED item (`POST /api/v1/orders/{id}/items/{item_id}/alteration`).
+#[derive(Debug, Serialize, Deserialize)]
+pub struct SendItemAlterationRequest {
+    pub reason: String,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum DepositCancelAction {

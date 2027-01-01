@@ -550,9 +550,9 @@ async fn full_14_step_financial_proof_and_adversarial_edge_cases(pool: PgPool) {
             INSERT INTO orders (
                 order_type, status, customer_id, customer_name_snapshot,
                 fabric_total_dzd, tailoring_total_dzd, total_amount_dzd,
-                shop_share_total_dzd, tailor_share_total_dzd, deposit_paid_dzd,
+                shop_share_total_dzd, tailor_share_total_dzd, deposit_paid_dzd, unapplied_deposit_dzd,
                 created_by_user_id
-            ) VALUES ($1, $2, $3, 'أمينة بن علي', 10400, 4500, 14900, 0, 4500, 5000, $4)
+            ) VALUES ($1, $2, $3, 'أمينة بن علي', 10400, 4500, 14900, 0, 4500, 5000, 5000, $4)
             RETURNING id
             "#,
         )
@@ -653,6 +653,8 @@ async fn full_14_step_financial_proof_and_adversarial_edge_cases(pool: PgPool) {
             r#"
             UPDATE orders
             SET status = 'DELIVERED',
+                unapplied_deposit_dzd = 0,
+                delivered_items_total_dzd = 14900,
                 delivery_cash_paid_dzd = 7000,
                 delivery_concession_dzd = 900,
                 concession_by_user_id = $2,
@@ -664,6 +666,16 @@ async fn full_14_step_financial_proof_and_adversarial_edge_cases(pool: PgPool) {
                 delivery_journal_entry_id = $3
             WHERE id = $1
             "#,
+        )
+        .bind(order1_id)
+        .bind(worker_id)
+        .bind(je_id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+
+        sqlx::query(
+            "UPDATE order_items SET item_status = 'DELIVERED', delivered_at = NOW(), delivered_by_user_id = $2, delivery_journal_entry_id = $3 WHERE order_id = $1",
         )
         .bind(order1_id)
         .bind(worker_id)
@@ -800,9 +812,10 @@ async fn full_14_step_financial_proof_and_adversarial_edge_cases(pool: PgPool) {
                 order_type, status, customer_id, customer_name_snapshot,
                 fabric_total_dzd, tailoring_total_dzd, total_amount_dzd,
                 shop_share_total_dzd, tailor_share_total_dzd,
-                deposit_paid_dzd, delivery_cash_paid_dzd, delivered_at,
+                deposit_paid_dzd, unapplied_deposit_dzd, delivered_items_total_dzd,
+                delivery_cash_paid_dzd, delivered_at,
                 delivered_by_user_id, delivery_journal_entry_id, created_by_user_id
-            ) VALUES ($1, 'DELIVERED', $2, 'أمينة بن علي', 800, 700, 1500, 0, 700, 0, 1500, NOW(), $3, $4, $3)
+            ) VALUES ($1, 'DELIVERED', $2, 'أمينة بن علي', 800, 700, 1500, 0, 700, 0, 0, 1500, 1500, NOW(), $3, $4, $3)
             RETURNING id
             "#,
         )
@@ -817,11 +830,11 @@ async fn full_14_step_financial_proof_and_adversarial_edge_cases(pool: PgPool) {
         let b_item_id: Uuid = sqlx::query_scalar(
             r#"
             INSERT INTO order_items (
-                order_id, item_index, item_kind, description, fabric_id, fabric_name_snapshot,
+                order_id, item_index, item_kind, item_status, delivered_at, description, fabric_id, fabric_name_snapshot,
                 length_cm, fabric_purchase_price_snapshot_dzd, fabric_sale_price_snapshot_dzd,
                 fabric_cost_total_dzd, fabric_sale_total_dzd,
                 tailor_id, tailoring_price_dzd, shop_share_dzd, tailor_share_dzd
-            ) VALUES ($1, 1, 'BRICOLE', 'تعديل أكمام', $2, 'كريب كوري', 50, 1100, 1600, 550, 800, $3, 700, 0, 700)
+            ) VALUES ($1, 1, 'BRICOLE', 'DELIVERED', NOW(), 'تعديل أكمام', $2, 'كريب كوري', 50, 1100, 1600, 550, 800, $3, 700, 0, 700)
             RETURNING id
             "#,
         )
@@ -902,9 +915,10 @@ async fn full_14_step_financial_proof_and_adversarial_edge_cases(pool: PgPool) {
                 order_type, status, customer_id, customer_name_snapshot,
                 fabric_total_dzd, tailoring_total_dzd, total_amount_dzd,
                 shop_share_total_dzd, tailor_share_total_dzd,
-                deposit_paid_dzd, delivery_cash_paid_dzd, delivered_at,
+                deposit_paid_dzd, unapplied_deposit_dzd, delivered_items_total_dzd,
+                delivery_cash_paid_dzd, delivered_at,
                 delivered_by_user_id, delivery_journal_entry_id, created_by_user_id
-            ) VALUES ($1, 'DELIVERED', $2, 'أمينة بن علي', 0, 4500, 4500, 1000, 3500, 0, 4500, NOW(), $3, $4, $3)
+            ) VALUES ($1, 'DELIVERED', $2, 'أمينة بن علي', 0, 4500, 4500, 1000, 3500, 0, 0, 4500, 4500, NOW(), $3, $4, $3)
             RETURNING id
             "#,
         )
@@ -919,9 +933,9 @@ async fn full_14_step_financial_proof_and_adversarial_edge_cases(pool: PgPool) {
         let o3_item_id: Uuid = sqlx::query_scalar(
             r#"
             INSERT INTO order_items (
-                order_id, item_index, item_kind, description, tailor_id, tailoring_price_dzd,
+                order_id, item_index, item_kind, item_status, delivered_at, description, tailor_id, tailoring_price_dzd,
                 shop_share_mode_snapshot, shop_share_param_snapshot, shop_share_dzd, tailor_share_dzd
-            ) VALUES ($1, 1, 'CUSTOMER_OWN_FABRIC', 'خياطة عباية', $2, 4500, $3, 1000, 1000, 3500)
+            ) VALUES ($1, 1, 'CUSTOMER_OWN_FABRIC', 'DELIVERED', NOW(), 'خياطة عباية', $2, 4500, $3, 1000, 1000, 3500)
             RETURNING id
             "#,
         )
@@ -987,8 +1001,8 @@ async fn full_14_step_financial_proof_and_adversarial_edge_cases(pool: PgPool) {
             INSERT INTO orders (
                 order_type, status, customer_id, customer_name_snapshot,
                 fabric_total_dzd, tailoring_total_dzd, total_amount_dzd,
-                shop_share_total_dzd, tailor_share_total_dzd, deposit_paid_dzd, created_by_user_id
-            ) VALUES ('CUSTOM_ORDER', 'IN_PROGRESS', $1, 'أمينة بن علي', 4800, 2000, 6800, 0, 2000, 2000, $2)
+                shop_share_total_dzd, tailor_share_total_dzd, deposit_paid_dzd, unapplied_deposit_dzd, created_by_user_id
+            ) VALUES ('CUSTOM_ORDER', 'IN_PROGRESS', $1, 'أمينة بن علي', 4800, 2000, 6800, 0, 2000, 2000, 2000, $2)
             RETURNING id
             "#,
         )
@@ -1053,6 +1067,8 @@ async fn full_14_step_financial_proof_and_adversarial_edge_cases(pool: PgPool) {
             r#"
             UPDATE orders
             SET status = 'CANCELLED',
+                unapplied_deposit_dzd = 0,
+                cancelled_items_total_dzd = 6800,
                 cancelled_at = NOW(),
                 cancelled_by_user_id = $2,
                 cancellation_reason = 'الزبونة ألغت بعد القص',
@@ -1069,7 +1085,7 @@ async fn full_14_step_financial_proof_and_adversarial_edge_cases(pool: PgPool) {
         .await
         .unwrap();
 
-        sqlx::query("UPDATE order_items SET cancellation_fabric_action = $2 WHERE id = $1")
+        sqlx::query("UPDATE order_items SET item_status = 'CANCELLED', cancellation_fabric_action = $2 WHERE id = $1")
             .bind(oc_item_id)
             .bind(CancellationFabricAction::SpoiledCutLoss)
             .execute(&mut *tx)
@@ -1391,10 +1407,11 @@ async fn full_14_step_financial_proof_and_adversarial_edge_cases(pool: PgPool) {
                 order_type, status, customer_id, customer_name_snapshot,
                 fabric_total_dzd, tailoring_total_dzd, total_amount_dzd,
                 shop_share_total_dzd, tailor_share_total_dzd,
-                deposit_paid_dzd, delivery_cash_paid_dzd, delivery_concession_dzd,
+                deposit_paid_dzd, unapplied_deposit_dzd, delivered_items_total_dzd,
+                delivery_cash_paid_dzd, delivery_concession_dzd,
                 concession_by_user_id, concession_at, concession_reason,
                 delivered_at, delivered_by_user_id, delivery_journal_entry_id, created_by_user_id
-            ) VALUES ('TAILORING_ONLY', 'DELIVERED', $1, 'أمينة بن علي', 0, 4500, 4500, 1000, 3500, 0, 3000, 1500, $2, NOW(), 'تخفيض استثنائي', NOW(), $2, $3, $2)
+            ) VALUES ('TAILORING_ONLY', 'DELIVERED', $1, 'أمينة بن علي', 0, 4500, 4500, 1000, 3500, 0, 0, 4500, 3000, 1500, $2, NOW(), 'تخفيض استثنائي', NOW(), $2, $3, $2)
             RETURNING id
             "#,
         )
@@ -1406,7 +1423,7 @@ async fn full_14_step_financial_proof_and_adversarial_edge_cases(pool: PgPool) {
         .unwrap();
 
         let oi_c3: Uuid = sqlx::query_scalar(
-            "INSERT INTO order_items (order_id, item_index, item_kind, description, tailor_id, tailoring_price_dzd, shop_share_mode_snapshot, shop_share_param_snapshot, shop_share_dzd, tailor_share_dzd) VALUES ($1, 1, 'CUSTOMER_OWN_FABRIC', 'خياطة', $2, 4500, 'FIXED_DZD', 1000, 1000, 3500) RETURNING id",
+            "INSERT INTO order_items (order_id, item_index, item_kind, item_status, delivered_at, description, tailor_id, tailoring_price_dzd, shop_share_mode_snapshot, shop_share_param_snapshot, shop_share_dzd, tailor_share_dzd) VALUES ($1, 1, 'CUSTOMER_OWN_FABRIC', 'DELIVERED', NOW(), 'خياطة', $2, 4500, 'FIXED_DZD', 1000, 1000, 3500) RETURNING id",
         )
         .bind(o_c3)
         .bind(tailor_id)

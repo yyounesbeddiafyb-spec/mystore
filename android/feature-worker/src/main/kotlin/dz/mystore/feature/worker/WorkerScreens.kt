@@ -144,8 +144,17 @@ fun WorkerRootScreen(
                     isSubmitting = uiState.isSubmitting,
                     onBack = { navController.popBackStack() },
                     onMarkReady = { viewModel.markReadyForPickup(it) },
+                    onMarkItemReady = { ordId, itemId, afterAlt ->
+                        viewModel.markOrderItemReady(ordId, itemId, afterAlt)
+                    },
+                    onSendItemToAlteration = { ordId, itemId, reason ->
+                        viewModel.sendItemToAlteration(ordId, itemId, reason) {}
+                    },
+                    onRedeliverItem = { ordId, itemId ->
+                        viewModel.redeliverAlteredItem(ordId, itemId)
+                    },
                     onAddDeposit = { id, amt -> viewModel.addDeposit(id, AddDepositRequest(amt)) {} },
-                    onDeliver = { id, req -> viewModel.deliverOrder(id, req) {} },
+                    onDeliverItems = { id, req -> viewModel.deliverOrderItems(id, req) {} },
                     onCancel = { id, req -> viewModel.cancelOrder(id, req) {} }
                 )
             }
@@ -204,10 +213,12 @@ private fun WorkerHomeScreen(
     var showLogoutConfirm by remember { mutableStateOf(false) }
 
     val inProgressCount = remember(uiState.orders) {
-        uiState.orders.count { it.status == OrderStatus.IN_PROGRESS }
+        uiState.orders.count { it.status == OrderStatus.IN_PROGRESS || it.inAlterationItemsCount > 0 }
     }
     val readyCount = remember(uiState.orders) {
-        uiState.orders.count { it.status == OrderStatus.READY_FOR_PICKUP }
+        uiState.orders.count {
+            it.status == OrderStatus.READY_FOR_PICKUP || it.status == OrderStatus.PARTIALLY_DELIVERED
+        }
     }
     val openDebtsCount = remember(uiState.debts) {
         uiState.debts.count { it.status == DebtStatus.OPEN || it.status == DebtStatus.PARTIALLY_PAID }
@@ -219,11 +230,16 @@ private fun WorkerHomeScreen(
             QuickAction(
                 route = "orders",
                 label = "الطلبات والتسليم",
-                subtitle = "متابعة، عربون، وتسليم",
+                subtitle = "قطعة بقطعة، تعديل، وحجز",
                 icon = Icons.Default.LocalShipping,
                 iconBg = MyStoreColors.SapphireSoft,
                 iconTint = MyStoreColors.Sapphire,
-                badgeCount = inProgressCount + readyCount
+                badgeCount = uiState.orders.count {
+                    it.status == OrderStatus.IN_PROGRESS ||
+                        it.status == OrderStatus.READY_FOR_PICKUP ||
+                        it.status == OrderStatus.PARTIALLY_DELIVERED ||
+                        it.inAlterationItemsCount > 0
+                }
             ),
             QuickAction(
                 route = "fabric_sale",
@@ -947,23 +963,42 @@ private fun WorkerOrdersScreen(
     isSubmitting: Boolean,
     onBack: () -> Unit,
     onMarkReady: (String) -> Unit,
+    onMarkItemReady: (String, String, Boolean) -> Unit,
+    onSendItemToAlteration: (String, String, String) -> Unit,
+    onRedeliverItem: (String, String) -> Unit,
     onAddDeposit: (String, Long) -> Unit,
-    onDeliver: (String, DeliverOrderRequest) -> Unit,
+    onDeliverItems: (String, DeliverOrderItemsRequest) -> Unit,
     onCancel: (String, CancelOrderRequest) -> Unit
 ) {
     var searchQuery by remember { mutableStateOf("") }
+    // null = ALL; OrderStatus = status filter; alterationOnly = true filters orders with items in alteration
     var statusFilter by remember { mutableStateOf<OrderStatus?>(null) }
+    var alterationOnly by remember { mutableStateOf(false) }
     var deliverTarget by remember { mutableStateOf<WorkerOrderDto?>(null) }
     var cancelTarget by remember { mutableStateOf<WorkerOrderDto?>(null) }
     var depositTarget by remember { mutableStateOf<WorkerOrderDto?>(null) }
+    var alterationTarget by remember { mutableStateOf<Pair<WorkerOrderDto, WorkerOrderItemDto>?>(null) }
     var extraDepStr by remember { mutableStateOf("") }
 
-    val filtered = remember(orders, searchQuery, statusFilter) {
+    val alterationOrdersCount = remember(orders) {
+        orders.count { it.inAlterationItemsCount > 0 || it.items.any { i -> i.isDelivered && i.itemStatus == OrderItemStatus.READY } }
+    }
+    val partialOrdersCount = remember(orders) {
+        orders.count { it.status == OrderStatus.PARTIALLY_DELIVERED }
+    }
+
+    val filtered = remember(orders, searchQuery, statusFilter, alterationOnly) {
         orders.filter { ord ->
-            val matchStatus = statusFilter == null || ord.status == statusFilter
+            val matchStatus = when {
+                alterationOnly -> ord.inAlterationItemsCount > 0 ||
+                    ord.items.any { i -> i.isDelivered && i.itemStatus == OrderItemStatus.READY }
+                statusFilter != null -> ord.status == statusFilter
+                else -> true
+            }
             val q = searchQuery.trim()
             val matchQuery = q.isEmpty() ||
                 ord.customerName.contains(q, ignoreCase = true) ||
+                (ord.customerPhone?.contains(q) == true) ||
                 ord.orderNumber.toString().contains(q)
             matchStatus && matchQuery
         }
@@ -995,7 +1030,7 @@ private fun WorkerOrdersScreen(
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    placeholder = { Text("ابحث باسم الزبون أو رقم الطلب...") },
+                    placeholder = { Text("ابحث باسم الزبون، الهاتف، أو رقم الطلب...") },
                     leadingIcon = { Icon(Icons.Default.Search, null, tint = MyStoreColors.AtelierEmerald) },
                     singleLine = true,
                     shape = RoundedCornerShape(14.dp),
@@ -1010,15 +1045,46 @@ private fun WorkerOrdersScreen(
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     item {
                         FilterChip(
-                            selected = statusFilter == null,
-                            onClick = { statusFilter = null },
+                            selected = statusFilter == null && !alterationOnly,
+                            onClick = { statusFilter = null; alterationOnly = false },
                             label = { Text("الكل (${orders.size})") }
                         )
                     }
-                    items(OrderStatus.entries) { st ->
+                    item {
                         FilterChip(
-                            selected = statusFilter == st,
-                            onClick = { statusFilter = st },
+                            selected = statusFilter == OrderStatus.PARTIALLY_DELIVERED && !alterationOnly,
+                            onClick = { statusFilter = OrderStatus.PARTIALLY_DELIVERED; alterationOnly = false },
+                            label = {
+                                Text(
+                                    if (partialOrdersCount > 0) "محجوز / جزئي ($partialOrdersCount)"
+                                    else "محجوز / جزئي"
+                                )
+                            }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = alterationOnly,
+                            onClick = { alterationOnly = true; statusFilter = null },
+                            label = {
+                                Text(
+                                    if (alterationOrdersCount > 0) "قيد التعديل ($alterationOrdersCount)"
+                                    else "قيد التعديل"
+                                )
+                            }
+                        )
+                    }
+                    items(
+                        listOf(
+                            OrderStatus.IN_PROGRESS,
+                            OrderStatus.READY_FOR_PICKUP,
+                            OrderStatus.DELIVERED,
+                            OrderStatus.CANCELLED
+                        )
+                    ) { st ->
+                        FilterChip(
+                            selected = statusFilter == st && !alterationOnly,
+                            onClick = { statusFilter = st; alterationOnly = false },
                             label = { Text(st.labelAr) }
                         )
                     }
@@ -1040,62 +1106,259 @@ private fun WorkerOrdersScreen(
                         val (stBg, stInk) = when (ord.status) {
                             OrderStatus.IN_PROGRESS -> MyStoreColors.SapphireSoft to MyStoreColors.Sapphire
                             OrderStatus.READY_FOR_PICKUP -> MyStoreColors.EmeraldSoft to MyStoreColors.AtelierEmerald
+                            OrderStatus.PARTIALLY_DELIVERED -> MyStoreColors.ChampagneSoft to MyStoreColors.Obsidian
                             OrderStatus.DELIVERED -> Color(0xFFE2E8F0) to MyStoreColors.SlateInk
                             OrderStatus.CANCELLED -> MyStoreColors.RoseSoft to MyStoreColors.DangerRed
                         }
 
+                        val isOpenOrder = ord.status == OrderStatus.IN_PROGRESS ||
+                            ord.status == OrderStatus.READY_FOR_PICKUP ||
+                            ord.status == OrderStatus.PARTIALLY_DELIVERED
+                        val undeliveredCount = ord.items.count {
+                            !it.isDelivered && it.itemStatus != OrderItemStatus.CANCELLED
+                        }
+                        val hasInProgressItems = ord.items.any {
+                            it.itemStatus == OrderItemStatus.IN_PROGRESS
+                        }
+                        val hasDeliverableItems = ord.items.any {
+                            !it.isDelivered &&
+                                (it.itemStatus == OrderItemStatus.IN_PROGRESS || it.itemStatus == OrderItemStatus.READY)
+                        }
+
                         ElfakherSectionCard {
+                            // Header Row
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(
                                         "#${ord.orderNumber} — ${ord.customerName}",
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.ExtraBold,
                                         color = MyStoreColors.SlateInk
                                     )
+                                    val phonePart = ord.customerPhone?.takeIf { it.isNotBlank() }?.let { " • $it" }.orEmpty()
                                     Text(
-                                        ord.orderType.labelAr,
+                                        "${ord.orderType.labelAr}$phonePart",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MyStoreColors.MutedInk
                                     )
                                 }
-                                ElfakherStatusBadge(
-                                    label = ord.status.labelAr,
-                                    containerColor = stBg,
-                                    contentColor = stInk
-                                )
-                            }
-
-                            // Per-item Arabic badges inside the order card
-                            if (ord.items.isNotEmpty()) {
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    ord.items.forEach { item ->
-                                        val (kb, ki) = itemKindColors(item.itemKind)
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            ElfakherStatusBadge(
-                                                label = item.itemKind.labelAr,
-                                                containerColor = kb,
-                                                contentColor = ki
-                                            )
+                                Column(
+                                    horizontalAlignment = Alignment.End,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    ElfakherStatusBadge(
+                                        label = ord.status.labelAr,
+                                        containerColor = stBg,
+                                        contentColor = stInk
+                                    )
+                                    if (ord.items.size > 1 && isOpenOrder) {
+                                        val progressLabel = when {
+                                            ord.deliveredItemsCount > 0 ->
+                                                "أُخذ ${ord.deliveredItemsCount}/${ord.items.size} • باقي $undeliveredCount"
+                                            ord.readyItemsCount > 0 ->
+                                                "جاهز ${ord.readyItemsCount}/${ord.items.size}"
+                                            else -> null
+                                        }
+                                        progressLabel?.let {
                                             Text(
-                                                text = item.description,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = MyStoreColors.SlateInk,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                                it,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MyStoreColors.AtelierEmerald
                                             )
                                         }
                                     }
                                 }
                             }
 
+                            // Layaway Hold Banner when Partially Delivered
+                            if (ord.status == OrderStatus.PARTIALLY_DELIVERED) {
+                                Surface(
+                                    color = MyStoreColors.ChampagneSoft,
+                                    shape = RoundedCornerShape(12.dp),
+                                    border = BorderStroke(1.dp, MyStoreColors.ChampagneGold.copy(alpha = 0.5f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = ord.holdUntilDate?.let { "قطع محجوزة • الموعد: $it" }
+                                                ?: "قطع محجوزة في المحل بانتظار التكملة",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = MyStoreColors.Obsidian
+                                        )
+                                        Text(
+                                            text = "باقي $undeliveredCount قطعة",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MyStoreColors.AtelierEmerald
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Per-Item Interactive Cards (Ready per piece / Alteration / Redeliver)
+                            if (ord.items.isNotEmpty()) {
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    ord.items.forEach { item ->
+                                        val (kb, ki) = itemKindColors(item.itemKind)
+                                        val (itemStLabel, itemStBg, itemStInk) = when {
+                                            item.itemStatus == OrderItemStatus.READY && item.isDelivered ->
+                                                Triple("جاهزة بعد التعديل", MyStoreColors.SapphireSoft, MyStoreColors.Sapphire)
+                                            item.itemStatus == OrderItemStatus.IN_ALTERATION ->
+                                                Triple(
+                                                    if (item.isDelivered) "تعديل (بعد الاستلام)" else "قيد التعديل",
+                                                    MyStoreColors.AmberSoft,
+                                                    MyStoreColors.WarningAmber
+                                                )
+                                            item.itemStatus == OrderItemStatus.READY ->
+                                                Triple("جاهز", MyStoreColors.EmeraldSoft, MyStoreColors.AtelierEmerald)
+                                            item.itemStatus == OrderItemStatus.DELIVERED ->
+                                                Triple("مُسلّم", Color(0xFFE2E8F0), MyStoreColors.SlateInk)
+                                            item.itemStatus == OrderItemStatus.CANCELLED ->
+                                                Triple("ملغى", MyStoreColors.RoseSoft, MyStoreColors.DangerRed)
+                                            else ->
+                                                Triple("قيد التنفيذ", MyStoreColors.SapphireSoft, MyStoreColors.Sapphire)
+                                        }
+
+                                        Surface(
+                                            color = MyStoreColors.InputFill,
+                                            shape = RoundedCornerShape(12.dp),
+                                            border = BorderStroke(
+                                                1.dp,
+                                                if (item.itemStatus == OrderItemStatus.IN_ALTERATION)
+                                                    MyStoreColors.WarningAmber.copy(alpha = 0.45f)
+                                                else MyStoreColors.WarmBorder
+                                            ),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                                            ) {
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    ElfakherStatusBadge(item.itemKind.labelAr, kb, ki)
+                                                    Text(
+                                                        text = item.description,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = MyStoreColors.SlateInk,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                    ElfakherStatusBadge(itemStLabel, itemStBg, itemStInk)
+                                                }
+
+                                                if (item.itemStatus == OrderItemStatus.IN_ALTERATION && !item.lastAlterationNote.isNullOrBlank()) {
+                                                    Text(
+                                                        text = "ملاحظة التعديل: ${item.lastAlterationNote}",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = MyStoreColors.WarningAmber,
+                                                        fontWeight = FontWeight.Bold
+                                                    )
+                                                }
+
+                                                // Compact Per-Piece Action Row
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                    verticalAlignment = Alignment.CenterVertically
+                                                ) {
+                                                    val pieceTotal = item.fabricSaleTotalDzd + item.tailoringPriceDzd
+                                                    Text(
+                                                        text = AlgerianMoneyFormatter.formatDzd(pieceTotal),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        color = MyStoreColors.MutedInk
+                                                    )
+
+                                                    when {
+                                                        item.itemStatus == OrderItemStatus.IN_PROGRESS && ord.status != OrderStatus.CANCELLED -> {
+                                                            FilledTonalButton(
+                                                                enabled = !isSubmitting,
+                                                                onClick = { onMarkItemReady(ord.id, item.id, false) },
+                                                                shape = RoundedCornerShape(10.dp),
+                                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                                                modifier = Modifier.height(30.dp),
+                                                                colors = ButtonDefaults.filledTonalButtonColors(
+                                                                    containerColor = MyStoreColors.EmeraldSoft,
+                                                                    contentColor = MyStoreColors.AtelierEmerald
+                                                                )
+                                                            ) {
+                                                                Text("جاهز ✓", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.ExtraBold)
+                                                            }
+                                                        }
+                                                        item.itemStatus == OrderItemStatus.READY && !item.isDelivered -> {
+                                                            OutlinedButton(
+                                                                enabled = !isSubmitting,
+                                                                onClick = { alterationTarget = ord to item },
+                                                                shape = RoundedCornerShape(10.dp),
+                                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                                                modifier = Modifier.height(30.dp),
+                                                                border = BorderStroke(1.dp, MyStoreColors.WarningAmber.copy(alpha = 0.55f))
+                                                            ) {
+                                                                Text("إرجاع للتعديل", style = MaterialTheme.typography.labelSmall, color = MyStoreColors.WarningAmber, fontWeight = FontWeight.Bold)
+                                                            }
+                                                        }
+                                                        item.itemStatus == OrderItemStatus.IN_ALTERATION -> {
+                                                            FilledTonalButton(
+                                                                enabled = !isSubmitting,
+                                                                onClick = { onMarkItemReady(ord.id, item.id, true) },
+                                                                shape = RoundedCornerShape(10.dp),
+                                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                                                modifier = Modifier.height(30.dp),
+                                                                colors = ButtonDefaults.filledTonalButtonColors(
+                                                                    containerColor = MyStoreColors.EmeraldSoft,
+                                                                    contentColor = MyStoreColors.AtelierEmerald
+                                                                )
+                                                            ) {
+                                                                Text("انتهى التعديل ✓", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.ExtraBold)
+                                                            }
+                                                        }
+                                                        item.itemStatus == OrderItemStatus.READY && item.isDelivered -> {
+                                                            Button(
+                                                                enabled = !isSubmitting,
+                                                                onClick = { onRedeliverItem(ord.id, item.id) },
+                                                                shape = RoundedCornerShape(10.dp),
+                                                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                                                modifier = Modifier.height(30.dp),
+                                                                colors = ButtonDefaults.buttonColors(containerColor = MyStoreColors.Sapphire)
+                                                            ) {
+                                                                Text("إعادة التسليم ✓", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.ExtraBold)
+                                                            }
+                                                        }
+                                                        item.itemStatus == OrderItemStatus.DELIVERED -> {
+                                                            TextButton(
+                                                                enabled = !isSubmitting,
+                                                                onClick = { alterationTarget = ord to item },
+                                                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                                                modifier = Modifier.height(28.dp)
+                                                            ) {
+                                                                Text("رجعت للتعديل", style = MaterialTheme.typography.labelSmall, color = MyStoreColors.WarningAmber, fontWeight = FontWeight.Bold)
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Financial Summary Bar
                             Surface(
                                 color = MyStoreColors.InputFill,
                                 shape = RoundedCornerShape(12.dp),
@@ -1105,42 +1368,70 @@ private fun WorkerOrdersScreen(
                                     modifier = Modifier.padding(10.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    MiniMoneyCol("الإجمالي", ord.totalAmountDzd, MyStoreColors.SlateInk)
-                                    MiniMoneyCol("العربون", ord.depositPaidDzd, MyStoreColors.AtelierEmerald)
                                     MiniMoneyCol(
-                                        "المتبقي",
+                                        if (ord.status == OrderStatus.PARTIALLY_DELIVERED) "الباقي بالمحل" else "الإجمالي",
+                                        if (ord.status == OrderStatus.PARTIALLY_DELIVERED) ord.remainingItemsTotalDzd else ord.totalAmountDzd,
+                                        MyStoreColors.SlateInk
+                                    )
+                                    MiniMoneyCol(
+                                        if (ord.status == OrderStatus.PARTIALLY_DELIVERED) "عربون متبقي" else "العربون",
+                                        if (isOpenOrder) ord.unappliedDepositDzd else ord.depositPaidDzd,
+                                        MyStoreColors.AtelierEmerald
+                                    )
+                                    MiniMoneyCol(
+                                        "المتبقي للدفع",
                                         ord.remainingBeforeDeliveryDzd,
                                         if (ord.remainingBeforeDeliveryDzd > 0L) MyStoreColors.WarningAmber else MyStoreColors.AtelierEmerald
                                     )
                                 }
                             }
 
-                            if (ord.status == OrderStatus.IN_PROGRESS || ord.status == OrderStatus.READY_FOR_PICKUP) {
+                            // Order-Level Actions Bar
+                            if (isOpenOrder) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    if (ord.status == OrderStatus.IN_PROGRESS) {
+                                    if (hasInProgressItems) {
                                         OutlinedButton(
+                                            enabled = !isSubmitting,
                                             onClick = { onMarkReady(ord.id) },
                                             shape = RoundedCornerShape(12.dp),
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                                        ) { Text("جاهز", fontWeight = FontWeight.Bold) }
+                                            contentPadding = PaddingValues(horizontal = 9.dp, vertical = 6.dp)
+                                        ) { Text("تجهيز الكل", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold) }
                                     }
                                     OutlinedButton(
+                                        enabled = !isSubmitting,
                                         onClick = { depositTarget = ord; extraDepStr = "" },
                                         shape = RoundedCornerShape(12.dp),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
-                                    ) { Text("+ عربون") }
+                                        contentPadding = PaddingValues(horizontal = 9.dp, vertical = 6.dp)
+                                    ) { Text("+ دفعة", style = MaterialTheme.typography.labelMedium) }
                                     Button(
+                                        enabled = !isSubmitting && hasDeliverableItems,
                                         onClick = { deliverTarget = ord },
                                         shape = RoundedCornerShape(12.dp),
                                         colors = ButtonDefaults.buttonColors(containerColor = MyStoreColors.AtelierEmerald),
-                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
-                                    ) { Text("تسليم", fontWeight = FontWeight.Bold) }
+                                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                    ) {
+                                        Text(
+                                            if (undeliveredCount > 1) "تسليم / جزئي" else "تسليم",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
                                     Spacer(Modifier.weight(1f))
-                                    TextButton(onClick = { cancelTarget = ord }) {
-                                        Text("إلغاء", color = MyStoreColors.DangerRed, fontWeight = FontWeight.Bold)
+                                    TextButton(
+                                        enabled = !isSubmitting,
+                                        onClick = { cancelTarget = ord },
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(
+                                            if (ord.status == OrderStatus.PARTIALLY_DELIVERED) "إلغاء الباقي" else "إلغاء",
+                                            color = MyStoreColors.DangerRed,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold
+                                        )
                                     }
                                 }
                             }
@@ -1156,7 +1447,19 @@ private fun WorkerOrdersScreen(
             order = ord,
             isSubmitting = isSubmitting,
             onDismiss = { deliverTarget = null },
-            onConfirm = { req -> onDeliver(ord.id, req); deliverTarget = null }
+            onConfirm = { req -> onDeliverItems(ord.id, req); deliverTarget = null }
+        )
+    }
+    alterationTarget?.let { (ord, item) ->
+        ItemAlterationDialog(
+            orderNumber = ord.orderNumber,
+            item = item,
+            isSubmitting = isSubmitting,
+            onDismiss = { alterationTarget = null },
+            onConfirm = { reason ->
+                onSendItemToAlteration(ord.id, item.id, reason)
+                alterationTarget = null
+            }
         )
     }
     cancelTarget?.let { ord ->
@@ -1171,11 +1474,25 @@ private fun WorkerOrdersScreen(
         AlertDialog(
             onDismissRequest = { depositTarget = null },
             shape = RoundedCornerShape(22.dp),
-            title = { Text("إضافة دفعة عربون للطلب #${ord.orderNumber}", fontWeight = FontWeight.ExtraBold) },
-            text = { DzdAmountField(value = extraDepStr, onValueChange = { extraDepStr = it }, label = "مبلغ الدفعة الإضافية") },
+            containerColor = MyStoreColors.IvoryCard,
+            title = { Text("إضافة دفعة عربون — طلب #${ord.orderNumber}", fontWeight = FontWeight.ExtraBold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "المتبقي على القطع الموجودة في المحل: ${AlgerianMoneyFormatter.formatDzd(ord.remainingBeforeDeliveryDzd)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MyStoreColors.MutedInk
+                    )
+                    DzdAmountField(
+                        value = extraDepStr,
+                        onValueChange = { extraDepStr = it },
+                        label = "مبلغ الدفعة الإضافية"
+                    )
+                }
+            },
             confirmButton = {
                 Button(
-                    enabled = (extraDepStr.toLongOrNull() ?: 0L) > 0L,
+                    enabled = (extraDepStr.toLongOrNull() ?: 0L) > 0L && !isSubmitting,
                     colors = ButtonDefaults.buttonColors(containerColor = MyStoreColors.AtelierEmerald),
                     onClick = { onAddDeposit(ord.id, extraDepStr.toLong()); depositTarget = null }
                 ) { Text("تأكيد", fontWeight = FontWeight.Bold) }

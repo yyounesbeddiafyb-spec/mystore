@@ -164,10 +164,10 @@ pub async fn build_admin_dashboard_report(
     let worker_concessions: Vec<WorkerConcessionRow> = sqlx::query_as(
         r#"
         WITH all_concessions AS (
-            SELECT concession_by_user_id AS uid, delivery_concession_dzd AS amt
-            FROM orders
-            WHERE delivery_concession_dzd > 0
-              AND delivered_at >= $1 AND delivered_at < $2
+            SELECT delivered_by_user_id AS uid, concession_dzd AS amt
+            FROM order_delivery_events
+            WHERE concession_dzd > 0
+              AND created_at >= $1 AND created_at < $2
             UNION ALL
             SELECT discount_by_user_id AS uid, discount_dzd AS amt
             FROM fabric_sales

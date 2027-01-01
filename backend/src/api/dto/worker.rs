@@ -2,7 +2,9 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::domain::roles::{OrderItemKind, OrderStatus, OrderType, ReadyMadeStatus};
+use crate::domain::roles::{
+    OrderItemKind, OrderItemStatus, OrderStatus, OrderType, ReadyMadeStatus,
+};
 
 /// Worker-safe Fabric view: STRUCTURALLY strips `purchase_price_per_meter_dzd` and `inventory_value_dzd`.
 #[derive(Debug, Serialize)]
@@ -23,6 +25,8 @@ pub struct WorkerOrderItemDto {
     pub id: Uuid,
     pub item_index: i16,
     pub item_kind: OrderItemKind,
+    pub item_status: OrderItemStatus,
+    pub is_delivered: bool,
     pub description: String,
     pub fabric_id: Option<Uuid>,
     pub fabric_name: Option<String>,
@@ -30,6 +34,11 @@ pub struct WorkerOrderItemDto {
     pub fabric_sale_price_per_meter_dzd: i64,
     pub fabric_sale_total_dzd: i64,
     pub tailoring_price_dzd: i64,
+    pub ready_at: Option<DateTime<Utc>>,
+    pub delivered_at: Option<DateTime<Utc>>,
+    pub alteration_count: i32,
+    pub last_alteration_note: Option<String>,
+    pub last_redelivered_at: Option<DateTime<Utc>>,
 }
 
 /// Worker-safe Order view: STRUCTURALLY strips Case 3 hidden shop share, tailor share, and fabric COGS.
@@ -46,11 +55,18 @@ pub struct WorkerOrderDto {
     pub tailoring_total_dzd: i64,
     pub total_amount_dzd: i64,
     pub deposit_paid_dzd: i64,
+    pub unapplied_deposit_dzd: i64,
+    pub delivered_items_total_dzd: i64,
+    pub remaining_items_total_dzd: i64,
     pub remaining_before_delivery_dzd: i64,
     pub delivery_cash_paid_dzd: i64,
     pub delivery_concession_dzd: i64,
     pub debt_created_dzd: i64,
     pub due_date: Option<NaiveDate>,
+    pub hold_until_date: Option<NaiveDate>,
+    pub ready_items_count: i32,
+    pub delivered_items_count: i32,
+    pub in_alteration_items_count: i32,
     pub notes: Option<String>,
     pub items: Vec<WorkerOrderItemDto>,
     pub delivered_at: Option<DateTime<Utc>>,
