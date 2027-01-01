@@ -1,0 +1,287 @@
+use chrono::NaiveDate;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::domain::{
+    measurements::{PositiveCm, StockCentimeters},
+    money::{NonNegativeDzd, PositiveDzd},
+    roles::{CancellationFabricAction, OrderStatus, ReadyMadeStatus, UserRole},
+};
+
+// ============================================================================
+// Authentication Requests & Responses
+// ============================================================================
+
+#[derive(Debug, Deserialize)]
+pub struct LoginRequest {
+    pub username: String,
+    pub password: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RefreshRequest {
+    pub refresh_token: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct LogoutRequest {
+    pub refresh_token: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct AuthTokensResponse {
+    pub access_token: String,
+    pub refresh_token: String,
+    pub expires_in_secs: i64,
+    pub user: AuthUserProfile,
+}
+
+#[derive(Debug, Serialize)]
+pub struct AuthUserProfile {
+    pub id: Uuid,
+    pub username: String,
+    pub full_name: String,
+    pub role: UserRole,
+}
+
+// ============================================================================
+// Fabric Requests (Admin Only for mutations)
+// ============================================================================
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct CreateFabricRequest {
+    pub sku: Option<String>,
+    pub name: String,
+    pub color: Option<String>,
+    pub supplier_note: Option<String>,
+    pub purchase_price_per_meter_dzd: NonNegativeDzd,
+    pub sale_price_per_meter_dzd: NonNegativeDzd,
+    #[serde(default)]
+    pub initial_available_cm: StockCentimeters,
+    #[serde(default)]
+    pub low_stock_threshold_cm: Option<StockCentimeters>,
+    /// If true and initial_available_cm > 0, funds initial stock from Cashbox (1010);
+    /// otherwise credits Owner Capital (3000) as opening inventory.
+    #[serde(default)]
+    pub pay_from_cashbox: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct UpdateFabricRequest {
+    pub name: Option<String>,
+    pub color: Option<String>,
+    pub supplier_note: Option<String>,
+    pub sale_price_per_meter_dzd: Option<NonNegativeDzd>,
+    /// Only allowed when `available_cm == 0`! Otherwise returns 422 (use `/revalue` or `/restock`).
+    pub purchase_price_per_meter_dzd: Option<NonNegativeDzd>,
+    pub low_stock_threshold_cm: Option<StockCentimeters>,
+    pub is_active: Option<bool>,
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct RestockFabricRequest {
+    pub added_cm: PositiveCm,
+    pub total_cost_dzd: PositiveDzd,
+    pub supplier_name: Option<String>,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct RevalueFabricRequest {
+    pub new_inventory_value_dzd: NonNegativeDzd,
+    pub reason: String,
+}
+
+// ============================================================================
+// Orders Requests (Cases 1, 2, 3) & Direct Fabric Sale (Case 5)
+// ============================================================================
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct CustomOrderItemInput {
+    pub fabric_id: Uuid,
+    pub length_cm: PositiveCm,
+    pub tailoring_price_dzd: NonNegativeDzd,
+    pub description: String,
+    #[serde(default)]
+    pub measurements: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct CreateCustomOrderRequest {
+    pub customer_name: String,
+    pub customer_phone: Option<String>,
+    pub items: Vec<CustomOrderItemInput>,
+    #[serde(default)]
+    pub deposit_paid_dzd: NonNegativeDzd,
+    pub due_date: Option<NaiveDate>,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct BricoleFabricInput {
+    pub fabric_id: Uuid,
+    pub length_cm: PositiveCm,
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct CreateBricoleOrderRequest {
+    pub customer_name: String,
+    pub customer_phone: Option<String>,
+    pub description: String,
+    pub tailoring_price_dzd: NonNegativeDzd,
+    #[serde(default)]
+    pub fabric_items: Vec<BricoleFabricInput>,
+    #[serde(default)]
+    pub deposit_paid_dzd: NonNegativeDzd,
+    #[serde(default)]
+    pub delivered_immediately: bool,
+    pub due_date: Option<NaiveDate>,
+    pub notes: Option<String>,
+}
+
+/// Case 3 (`TAILORING_ONLY`): worker enters ONLY the total amount and deposit.
+/// Shop cut is silently computed and snapshotted on the backend.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct CreateTailoringOnlyOrderRequest {
+    pub customer_name: String,
+    pub customer_phone: Option<String>,
+    pub description: Option<String>,
+    pub total_amount_dzd: PositiveDzd,
+    #[serde(default)]
+    pub deposit_paid_dzd: NonNegativeDzd,
+    pub due_date: Option<NaiveDate>,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct AddOrderDepositRequest {
+    pub amount_dzd: PositiveDzd,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct UpdateOrderStatusRequest {
+    pub status: OrderStatus,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct DeliverOrderRequest {
+    #[serde(default)]
+    pub delivery_cash_paid_dzd: NonNegativeDzd,
+    #[serde(default)]
+    pub delivery_concession_dzd: NonNegativeDzd,
+    pub concession_reason: Option<String>,
+    #[serde(default)]
+    pub debt_created_dzd: NonNegativeDzd,
+    pub debt_due_date: Option<NaiveDate>,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum DepositCancelAction {
+    FullRefund,
+    PartialRefund,
+    ForfeitAll,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct CancelFabricDispositionInput {
+    pub order_item_id: Uuid,
+    pub action: CancellationFabricAction,
+    pub ready_made_title: Option<String>,
+    pub ready_made_size: Option<String>,
+    pub suggested_sale_price_dzd: Option<PositiveDzd>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct CancelOrderRequest {
+    pub reason: String,
+    pub deposit_action: DepositCancelAction,
+    #[serde(default)]
+    pub refund_dzd: Option<NonNegativeDzd>,
+    #[serde(default)]
+    pub tailoring_completed: bool,
+    #[serde(default)]
+    pub fabric_dispositions: Vec<CancelFabricDispositionInput>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct FabricSaleItemInput {
+    pub fabric_id: Uuid,
+    pub length_cm: PositiveCm,
+}
+
+/// Case 5 (`FABRIC_SALE`): NO `agreed_total_dzd` field! Gross total is always computed
+/// deterministically from `fabrics.sale_price_per_meter_dzd`; any discount must be explicit.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct CreateFabricSaleRequest {
+    pub customer_name: Option<String>,
+    pub customer_phone: Option<String>,
+    pub items: Vec<FabricSaleItemInput>,
+    #[serde(default)]
+    pub discount_dzd: NonNegativeDzd,
+    pub discount_reason: Option<String>,
+    #[serde(default)]
+    pub cash_paid_dzd: NonNegativeDzd,
+    #[serde(default)]
+    pub debt_created_dzd: NonNegativeDzd,
+    pub debt_due_date: Option<NaiveDate>,
+}
+
+// ============================================================================
+// Ready-Made Abayas Requests (Case 4)
+// ============================================================================
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ProduceReadyMadeRequest {
+    pub fabric_id: Uuid,
+    pub length_cm: PositiveCm,
+    pub tailoring_cost_dzd: NonNegativeDzd,
+    pub title: String,
+    pub size_label: Option<String>,
+    pub color: Option<String>,
+    pub suggested_sale_price_dzd: Option<PositiveDzd>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct SellReadyMadeRequest {
+    pub agreed_sale_price_dzd: PositiveDzd,
+    #[serde(default)]
+    pub cash_paid_dzd: NonNegativeDzd,
+    #[serde(default)]
+    pub debt_created_dzd: NonNegativeDzd,
+    pub customer_name: Option<String>,
+    pub customer_phone: Option<String>,
+    pub debt_due_date: Option<NaiveDate>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ReturnReadyMadeRequest {
+    /// Must be `IN_STOCK` (undamaged) or `DAMAGED`.
+    pub return_condition: ReadyMadeStatus,
+    pub reason: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct WriteOffReadyMadeRequest {
+    pub reason: String,
+}
+
+// ============================================================================
+// Query Filters
+// ============================================================================
+
+#[derive(Debug, Default, Deserialize)]
+pub struct OrdersQuery {
+    pub status: Option<OrderStatus>,
+    pub q: Option<String>,
+    pub limit: Option<i64>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct ReadyMadeQuery {
+    pub status: Option<ReadyMadeStatus>,
+}

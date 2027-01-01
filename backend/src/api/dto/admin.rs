@@ -1,0 +1,115 @@
+use chrono::{DateTime, NaiveDate, Utc};
+use serde::Serialize;
+use uuid::Uuid;
+
+use crate::domain::roles::{OrderStatus, OrderType, ReadyMadeStatus};
+
+#[derive(Debug, Serialize)]
+pub struct AdminFabricDto {
+    pub id: Uuid,
+    pub sku: Option<String>,
+    pub name: String,
+    pub color: Option<String>,
+    pub supplier_note: Option<String>,
+    pub purchase_price_per_meter_dzd: i64,
+    pub sale_price_per_meter_dzd: i64,
+    pub available_cm: i64,
+    pub inventory_value_dzd: i64,
+    pub low_stock_threshold_cm: i64,
+    pub is_low_stock: bool,
+    pub is_active: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct AdminOrderItemDto {
+    pub id: Uuid,
+    pub item_index: i16,
+    pub description: String,
+    pub fabric_id: Option<Uuid>,
+    pub fabric_name: Option<String>,
+    pub length_cm: i32,
+    pub fabric_purchase_price_snapshot_dzd: i64,
+    pub fabric_sale_price_snapshot_dzd: i64,
+    pub fabric_cost_total_dzd: i64,
+    pub fabric_sale_total_dzd: i64,
+    pub tailoring_price_dzd: i64,
+    pub shop_share_dzd: i64,
+    pub tailor_share_dzd: i64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct AdminOrderDto {
+    pub id: Uuid,
+    pub order_number: i64,
+    pub order_type: OrderType,
+    pub status: OrderStatus,
+    pub customer_id: Uuid,
+    pub customer_name: String,
+    pub customer_phone: Option<String>,
+    pub fabric_total_dzd: i64,
+    pub tailoring_total_dzd: i64,
+    pub total_amount_dzd: i64,
+    pub shop_share_total_dzd: i64,
+    pub tailor_share_total_dzd: i64,
+    pub fabric_cogs_dzd: i64,
+    pub deposit_paid_dzd: i64,
+    pub remaining_before_delivery_dzd: i64,
+    pub delivery_cash_paid_dzd: i64,
+    pub delivery_concession_dzd: i64,
+    pub concession_reason: Option<String>,
+    pub debt_created_dzd: i64,
+    pub due_date: Option<NaiveDate>,
+    pub notes: Option<String>,
+    pub items: Vec<AdminOrderItemDto>,
+    pub delivered_at: Option<DateTime<Utc>>,
+    pub cancelled_at: Option<DateTime<Utc>>,
+    pub cancellation_reason: Option<String>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct AdminFabricSaleDto {
+    pub id: Uuid,
+    pub sale_number: i64,
+    pub customer_id: Option<Uuid>,
+    pub fabric_cost_total_dzd: i64,
+    pub gross_sale_total_dzd: i64,
+    pub discount_dzd: i64,
+    pub discount_reason: Option<String>,
+    pub net_sale_total_dzd: i64,
+    pub cash_paid_dzd: i64,
+    pub debt_created_dzd: i64,
+    pub realized_profit_dzd: i64,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct AdminReadyMadeDto {
+    pub id: Uuid,
+    pub sku: Option<String>,
+    pub title: String,
+    pub size_label: Option<String>,
+    pub color: Option<String>,
+    pub status: ReadyMadeStatus,
+    pub fabric_id: Uuid,
+    pub fabric_name: String,
+    pub fabric_length_cm: i32,
+    pub fabric_cost_dzd: i64,
+    pub tailoring_cost_dzd: i64,
+    pub unit_cost_dzd: i64,
+    pub suggested_sale_price_dzd: Option<i64>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct AdminReadyMadeSaleDto {
+    pub sale_id: Uuid,
+    pub sale_number: i64,
+    pub ready_made_abaya_id: Uuid,
+    pub unit_cost_snapshot_dzd: i64,
+    pub agreed_sale_price_dzd: i64,
+    pub cash_paid_dzd: i64,
+    pub debt_created_dzd: i64,
+    pub realized_profit_dzd: i64,
+    pub created_at: DateTime<Utc>,
+}

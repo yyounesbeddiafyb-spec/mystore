@@ -1,23 +1,55 @@
+use std::sync::Arc;
+
 use clap::{Parser, Subcommand};
-use mystore_server::db::{locking::fetch_accounting_integrity_checks, pool};
+use mystore_server::{
+    api::router::build_router,
+    auth::{
+        bootstrap::{bootstrap_first_admin, reset_admin_password_cli},
+        jwt::JwtService,
+        password::PasswordService,
+    },
+    config::{AppConfig, read_secret_env},
+    db::{locking::fetch_accounting_integrity_checks, pool},
+    state::AppState,
+};
+use secrecy::ExposeSecret;
+use tokio::net::TcpListener;
 use tracing_subscriber::{EnvFilter, fmt};
 
 #[derive(Debug, Parser)]
 #[command(name = "mystore-server", version, about = "MyStore Financial Backend CLI")]
 struct Cli {
-    #[arg(long, env = "DATABASE_URL")]
-    database_url: String,
-
     #[command(subcommand)]
     command: Command,
 }
 
 #[derive(Debug, Subcommand)]
 enum Command {
+    /// Start the production HTTP API server
+    Serve,
     /// Apply pending PostgreSQL migrations safely
     Migrate,
+    /// Atomically create the very first Admin account (fails if already completed)
+    BootstrapAdmin {
+        #[arg(long)]
+        username: String,
+        #[arg(long)]
+        full_name: String,
+    },
+    /// Emergency CLI password reset for an Admin account (revokes all sessions immediately)
+    ResetAdminPassword {
+        #[arg(long)]
+        username: String,
+    },
     /// Run all 7 cross-ledger accounting integrity checks (exits non-zero on any discrepancy)
     VerifyLedger,
+    /// Lightweight health probe for distroless Docker HEALTHCHECK (no curl required)
+    Healthcheck {
+        #[arg(long, default_value = "127.0.0.1:8080")]
+        addr: String,
+    },
+    /// Generate a fresh Ed25519 PKCS#8 PEM keypair for JWT signing
+    GenerateJwtKeys,
 }
 
 #[tokio::main]
@@ -28,14 +60,35 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .init();
 
     let cli = Cli::parse();
-    let db = pool::create_pool(&cli.database_url, 5).await?;
 
     match cli.command {
+        Command::GenerateJwtKeys => {
+            let (priv_pem, pub_pem) = JwtService::generate_keypair_pem()?;
+            println!("=== PRIVATE KEY (Store ONLY in Docker Secret / 0400 file) ===\n{priv_pem}");
+            println!("=== PUBLIC KEY ===\n{pub_pem}");
+        }
+        Command::Healthcheck { addr } => {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            let mut stream = tokio::net::TcpStream::connect(&addr).await?;
+            stream
+                .write_all(b"GET /healthz HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+                .await?;
+            let mut buf = String::new();
+            stream.read_to_string(&mut buf).await?;
+            if !buf.starts_with("HTTP/1.1 200") {
+                eprintln!("Healthcheck failed: {buf}");
+                std::process::exit(1);
+            }
+        }
         Command::Migrate => {
+            let db_url = read_secret_env("DATABASE_URL")?;
+            let db = pool::create_pool(db_url.expose_secret(), 5).await?;
             pool::run_migrations(&db).await?;
             tracing::info!("Database migrations applied successfully.");
         }
         Command::VerifyLedger => {
+            let db_url = read_secret_env("DATABASE_URL")?;
+            let db = pool::create_pool(db_url.expose_secret(), 5).await?;
             let checks = fetch_accounting_integrity_checks(&db).await?;
             let mut failed = false;
             for check in &checks {
@@ -53,6 +106,59 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             if failed {
                 std::process::exit(1);
             }
+        }
+        Command::BootstrapAdmin {
+            username,
+            full_name,
+        } => {
+            let db_url = read_secret_env("DATABASE_URL")?;
+            let db = pool::create_pool(db_url.expose_secret(), 5).await?;
+            let pwd = rpassword::prompt_password("Enter initial Admin password (min 8 chars): ")?;
+            let confirm = rpassword::prompt_password("Confirm Admin password: ")?;
+            if pwd != confirm {
+                eprintln!("Passwords do not match.");
+                std::process::exit(1);
+            }
+            let password_svc = PasswordService::new_production(2)?;
+            let admin_id =
+                bootstrap_first_admin(&db, &password_svc, &username, &full_name, pwd).await?;
+            tracing::info!(%admin_id, %username, "First Admin bootstrapped successfully.");
+        }
+        Command::ResetAdminPassword { username } => {
+            let db_url = read_secret_env("DATABASE_URL")?;
+            let db = pool::create_pool(db_url.expose_secret(), 5).await?;
+            let pwd = rpassword::prompt_password("Enter NEW Admin password (min 8 chars): ")?;
+            let confirm = rpassword::prompt_password("Confirm NEW Admin password: ")?;
+            if pwd != confirm {
+                eprintln!("Passwords do not match.");
+                std::process::exit(1);
+            }
+            let password_svc = PasswordService::new_production(2)?;
+            let admin_id = reset_admin_password_cli(&db, &password_svc, &username, pwd).await?;
+            tracing::info!(%admin_id, %username, "Admin password reset and all sessions revoked.");
+        }
+        Command::Serve => {
+            let cfg = AppConfig::from_env()?;
+            let db = pool::create_pool(cfg.database_url.expose_secret(), cfg.max_db_connections)
+                .await?;
+            let jwt = Arc::new(JwtService::from_pem(
+                &cfg.jwt_private_key_pem,
+                &cfg.jwt_public_key_pem,
+                cfg.access_token_ttl_secs,
+            )?);
+            let password = Arc::new(PasswordService::new_production(
+                cfg.argon2_concurrency_limit,
+            )?);
+            let state = AppState {
+                db,
+                jwt,
+                password,
+                refresh_token_ttl_days: cfg.refresh_token_ttl_days,
+            };
+            let app = build_router(state);
+            let listener = TcpListener::bind(&cfg.bind_addr).await?;
+            tracing::info!(bind_addr = %cfg.bind_addr, "mystore-server listening");
+            axum::serve(listener, app).await?;
         }
     }
 
