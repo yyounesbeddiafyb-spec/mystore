@@ -1,0 +1,28 @@
+# Render Blueprint للتجربة المجانية فقط (لا يؤثر على الـ VPS الفعلي)
+# يسحب صورة Docker المبنية مسبقاً عبر GitHub Actions حتى لا ينفد RAM (512MB) في الخطة المجانية.
+services:
+  - type: web
+    name: elfakher-api-test
+    runtime: image
+    plan: free
+    region: frankfurt
+    image:
+      url: ghcr.io/yyounesbeddiafyb-spec/mystore-backend:test
+    healthCheckPath: /healthz
+    envVars:
+      - key: BIND_ADDR
+        value: "0.0.0.0:8080"
+      - key: PORT
+        value: "8080"
+      - key: MAX_DB_CONNECTIONS
+        value: "5"
+      - key: ARGON2_CONCURRENCY_LIMIT
+        value: "2"
+      - key: RUST_LOG
+        value: "info"
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_PRIVATE_KEY_PEM
+        sync: false
+      - key: JWT_PUBLIC_KEY_PEM
+        sync: false

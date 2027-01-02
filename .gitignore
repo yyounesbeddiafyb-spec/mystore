@@ -9,6 +9,7 @@
 !.env.example
 deploy/secrets/
 backend/keys/
+backend/keys-neon/
 *.pem
 *.key
 *.age
