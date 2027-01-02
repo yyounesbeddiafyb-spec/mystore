@@ -1,3 +1,4 @@
+use crate::auth::jwt::JwtService;
 use secrecy::SecretString;
 use std::fs;
 
@@ -12,16 +13,32 @@ pub struct AppConfig {
     pub refresh_token_ttl_days: i64,
     pub max_db_connections: u32,
     pub argon2_concurrency_limit: usize,
+    pub auto_migrate: bool,
+    pub bootstrap_admin_username: Option<String>,
+    pub bootstrap_admin_full_name: Option<String>,
+    pub bootstrap_admin_password: Option<SecretString>,
 }
 
 impl AppConfig {
     pub fn from_env() -> Result<Self, String> {
         let database_url = read_secret_env("DATABASE_URL")?;
-        let jwt_private_key_pem = read_secret_env("JWT_PRIVATE_KEY_PEM")?;
-        let jwt_public_key_pem = read_plain_env("JWT_PUBLIC_KEY_PEM")?;
+        let (jwt_private_key_pem, jwt_public_key_pem) =
+            match (read_secret_env("JWT_PRIVATE_KEY_PEM"), read_plain_env("JWT_PUBLIC_KEY_PEM")) {
+                (Ok(priv_pem), Ok(pub_pem)) => (priv_pem, pub_pem),
+                _ => {
+                    let seed = read_secret_env("JWT_SEED_SECRET").map_err(|_| {
+                        "Missing JWT keys: set JWT_PRIVATE_KEY_PEM + JWT_PUBLIC_KEY_PEM (or JWT_SEED_SECRET)".to_string()
+                    })?;
+                    let (priv_pem, pub_pem) = JwtService::keypair_pem_from_seed(&seed)
+                        .map_err(|e| format!("Invalid JWT_SEED_SECRET: {e}"))?;
+                    (SecretString::from(priv_pem), pub_pem)
+                }
+            };
 
-        let bind_addr =
-            std::env::var("BIND_ADDR").unwrap_or_else(|_| "0.0.0.0:8080".to_string());
+        let bind_addr = std::env::var("BIND_ADDR").unwrap_or_else(|_| {
+            let port = std::env::var("PORT").unwrap_or_else(|_| "8080".to_string());
+            format!("0.0.0.0:{port}")
+        });
         let access_token_ttl_secs = std::env::var("ACCESS_TOKEN_TTL_SECS")
             .ok()
             .and_then(|v| v.parse().ok())
@@ -38,6 +55,20 @@ impl AppConfig {
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(8);
+        let auto_migrate = std::env::var("AUTO_MIGRATE")
+            .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes"))
+            .unwrap_or(false);
+        let bootstrap_admin_username = std::env::var("BOOTSTRAP_ADMIN_USERNAME")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let bootstrap_admin_full_name = std::env::var("BOOTSTRAP_ADMIN_FULL_NAME")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        let bootstrap_admin_password = read_secret_env("BOOTSTRAP_ADMIN_PASSWORD")
+            .ok()
+            .filter(|s| !secrecy::ExposeSecret::expose_secret(s).is_empty());
 
         Ok(Self {
             database_url,
@@ -48,6 +79,10 @@ impl AppConfig {
             refresh_token_ttl_days,
             max_db_connections,
             argon2_concurrency_limit,
+            auto_migrate,
+            bootstrap_admin_username,
+            bootstrap_admin_full_name,
+            bootstrap_admin_password,
         })
     }
 }

@@ -49,6 +49,28 @@ impl JwtService {
     /// Generates a fresh Ed25519 PKCS#8 PEM keypair `(private_pem, public_pem)` for deployment or tests.
     pub fn generate_keypair_pem() -> Result<(String, String), AppError> {
         let signing_key = SigningKey::generate(&mut OsRng);
+        Self::encode_signing_key(&signing_key)
+    }
+
+    /// Deterministically derives an Ed25519 PKCS#8 PEM keypair from a high-entropy secret seed
+    /// (used on PaaS environments such as Render where `generateValue: true` supplies a persistent secret).
+    pub fn keypair_pem_from_seed(seed: &SecretString) -> Result<(String, String), AppError> {
+        use sha2::{Digest, Sha256};
+
+        let raw = seed.expose_secret().trim();
+        if raw.len() < 16 {
+            return Err(AppError::Internal(
+                "JWT_SEED_SECRET must be at least 16 characters".to_string(),
+            ));
+        }
+        let digest = Sha256::digest(raw.as_bytes());
+        let mut bytes = [0u8; 32];
+        bytes.copy_from_slice(&digest);
+        let signing_key = SigningKey::from_bytes(&bytes);
+        Self::encode_signing_key(&signing_key)
+    }
+
+    fn encode_signing_key(signing_key: &SigningKey) -> Result<(String, String), AppError> {
         let private_pem = signing_key
             .to_pkcs8_pem(Default::default())
             .map_err(|e| AppError::Internal(format!("Failed encoding Ed25519 private PEM: {e}")))?

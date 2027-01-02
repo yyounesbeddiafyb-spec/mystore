@@ -1,5 +1,5 @@
-# Render Blueprint للتجربة المجانية فقط (لا يؤثر على الـ VPS الفعلي)
-# يسحب صورة Docker المبنية مسبقاً عبر GitHub Actions حتى لا ينفد RAM (512MB) في الخطة المجانية.
+# Render Blueprint للتجربة المجانية فقط — يعمل بالكامل من الهاتف بدون حاسوب!
+# لا يؤثر أبداً على إعدادات الـ VPS الفعلي.
 services:
   - type: web
     name: elfakher-api-test
@@ -20,9 +20,15 @@ services:
         value: "2"
       - key: RUST_LOG
         value: "info"
+      - key: AUTO_MIGRATE
+        value: "true"
+      - key: JWT_SEED_SECRET
+        generateValue: true
       - key: DATABASE_URL
         sync: false
-      - key: JWT_PRIVATE_KEY_PEM
-        sync: false
-      - key: JWT_PUBLIC_KEY_PEM
+      - key: BOOTSTRAP_ADMIN_USERNAME
+        value: "admin"
+      - key: BOOTSTRAP_ADMIN_FULL_NAME
+        value: "مدير الفاخر"
+      - key: BOOTSTRAP_ADMIN_PASSWORD
         sync: false

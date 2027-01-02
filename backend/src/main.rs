@@ -160,6 +160,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let cfg = AppConfig::from_env()?;
             let db = pool::create_pool(cfg.database_url.expose_secret(), cfg.max_db_connections)
                 .await?;
+            if cfg.auto_migrate {
+                pool::run_migrations(&db).await?;
+                tracing::info!("AUTO_MIGRATE enabled: database migrations applied.");
+            }
             let jwt = Arc::new(JwtService::from_pem(
                 &cfg.jwt_private_key_pem,
                 &cfg.jwt_public_key_pem,
@@ -168,6 +172,35 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let password = Arc::new(PasswordService::new_production(
                 cfg.argon2_concurrency_limit,
             )?);
+            if let (Some(username), Some(pwd)) = (
+                cfg.bootstrap_admin_username.as_deref(),
+                cfg.bootstrap_admin_password.as_ref(),
+            ) {
+                let full_name = cfg
+                    .bootstrap_admin_full_name
+                    .as_deref()
+                    .unwrap_or("مدير الفاخر");
+                match bootstrap_first_admin(
+                    &db,
+                    &password,
+                    username,
+                    full_name,
+                    pwd.expose_secret().to_string(),
+                )
+                .await
+                {
+                    Ok(admin_id) => {
+                        tracing::info!(%admin_id, %username, "First Admin bootstrapped automatically on startup.");
+                    }
+                    Err(mystore_server::error::AppError::Conflict {
+                        code: "BOOTSTRAP_ALREADY_COMPLETED",
+                        ..
+                    }) => {
+                        tracing::info!("First Admin already bootstrapped; skipping startup bootstrap.");
+                    }
+                    Err(e) => return Err(e.into()),
+                }
+            }
             let state = AppState {
                 db,
                 jwt,
