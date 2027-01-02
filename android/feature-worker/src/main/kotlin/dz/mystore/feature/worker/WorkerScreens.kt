@@ -160,11 +160,9 @@ fun WorkerRootScreen(
             }
             composable("ready_made") {
                 ReadyMadeWorkerScreen(
-                    fabrics = uiState.fabrics,
                     abayas = uiState.readyMade,
                     isSubmitting = uiState.isSubmitting,
                     onBack = { navController.popBackStack() },
-                    onProduce = { req -> viewModel.produceReadyMade(req) {} },
                     onSell = { id, req -> viewModel.sellReadyMade(id, req) {} },
                     onReturn = { id, cond, reason -> viewModel.returnReadyMade(id, cond, reason) {} }
                 )
@@ -1549,15 +1547,12 @@ private fun EmptyStateCard(icon: ImageVector, title: String, subtitle: String) {
 
 @Composable
 private fun ReadyMadeWorkerScreen(
-    fabrics: List<WorkerFabricDto>,
     abayas: List<WorkerReadyMadeDto>,
     isSubmitting: Boolean,
     onBack: () -> Unit,
-    onProduce: (ProduceReadyMadeRequest) -> Unit,
     onSell: (String, SellReadyMadeRequest) -> Unit,
     onReturn: (String, ReadyMadeStatus, String) -> Unit
 ) {
-    var showProduce by remember { mutableStateOf(false) }
     var sellTarget by remember { mutableStateOf<WorkerReadyMadeDto?>(null) }
     var returnTarget by remember { mutableStateOf<WorkerReadyMadeDto?>(null) }
 
@@ -1567,22 +1562,7 @@ private fun ReadyMadeWorkerScreen(
             ElfakherHeaderBar(
                 title = "العبايات الجاهزة",
                 subtitle = "${abayas.count { it.status == ReadyMadeStatus.IN_STOCK }} متوفرة للبيع",
-                onBack = onBack,
-                actions = {
-                    Surface(
-                        onClick = { showProduce = true },
-                        shape = RoundedCornerShape(12.dp),
-                        color = MyStoreColors.ChampagneGold
-                    ) {
-                        Text(
-                            "+ تحويل من القماش",
-                            color = MyStoreColors.Obsidian,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                        )
-                    }
-                }
+                onBack = onBack
             )
         }
     ) { pad ->
@@ -1591,7 +1571,7 @@ private fun ReadyMadeWorkerScreen(
                 EmptyStateCard(
                     icon = Icons.Default.Checkroom,
                     title = "لا توجد عبايات جاهزة حالياً",
-                    subtitle = "يمكنك تحويل قماش إلى عباية جاهزة أو إدخال الجرد الافتتاحي من لوحة المدير."
+                    subtitle = "يتم فتح دفعات الإنتاج وإضافة العبايات الجاهزة من لوحة المدير (الورشة)."
                 )
             }
         } else {
@@ -1618,6 +1598,19 @@ private fun ReadyMadeWorkerScreen(
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(ab.title, fontWeight = FontWeight.ExtraBold, color = MyStoreColors.SlateInk)
                                     ElfakherStatusBadge(ab.status.labelAr, bg, ink)
+                                }
+                                val metaParts = buildList {
+                                    ab.modelStyle?.takeIf { it.isNotBlank() }?.let { add("موديل: $it") }
+                                    ab.sizeLabel?.takeIf { it.isNotBlank() }?.let { add("مقاس: $it") }
+                                    ab.color?.takeIf { it.isNotBlank() }?.let { add(it) }
+                                }
+                                if (metaParts.isNotEmpty()) {
+                                    Text(
+                                        metaParts.joinToString(" • "),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MyStoreColors.WarningAmber,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
                                 }
                                 val lenText = ab.fabricLengthCm?.let { " (${formatCmAsMeters(it.toLong())})" }.orEmpty()
                                 Text("${ab.fabricName}$lenText", style = MaterialTheme.typography.bodySmall, color = MyStoreColors.MutedInk)
@@ -1647,47 +1640,6 @@ private fun ReadyMadeWorkerScreen(
                 }
             }
         }
-    }
-
-    if (showProduce && fabrics.isNotEmpty()) {
-        var title by remember { mutableStateOf("") }
-        var fab by remember { mutableStateOf(fabrics.first()) }
-        var metersStr by remember { mutableStateOf("3.0") }
-        var cm by remember { mutableStateOf<Centimeters?>(Centimeters(300)) }
-        var tailorCost by remember { mutableStateOf("2000") }
-        AlertDialog(
-            onDismissRequest = { showProduce = false },
-            shape = RoundedCornerShape(22.dp),
-            title = { Text("تحويل قماش إلى عباية جاهزة", fontWeight = FontWeight.ExtraBold) },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    OutlinedTextField(
-                        value = title,
-                        onValueChange = { title = it },
-                        label = { Text("اسم/موديل العباية *") },
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    FabricPickerStrip(fabrics = fabrics, selectedFabric = fab, onSelect = { fab = it })
-                    MetersInputField(value = metersStr, onValueChange = { r, c -> metersStr = r; cm = c }, showQuickPresets = true)
-                    DzdAmountField(value = tailorCost, onValueChange = { tailorCost = it }, label = "تكلفة الخياطة (دج)")
-                }
-            },
-            confirmButton = {
-                Button(
-                    enabled = !isSubmitting && title.trim().length >= 2 && cm != null,
-                    colors = ButtonDefaults.buttonColors(containerColor = MyStoreColors.AtelierEmerald),
-                    onClick = {
-                        onProduce(ProduceReadyMadeRequest(fab.id, cm!!.value, tailorCost.toLongOrNull() ?: 0L, title.trim()))
-                        showProduce = false
-                    }
-                ) { Text("تحويل للمخزون", fontWeight = FontWeight.Bold) }
-            },
-            dismissButton = { TextButton(onClick = { showProduce = false }) { Text("إلغاء") } }
-        )
     }
 
     sellTarget?.let { ab ->

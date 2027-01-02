@@ -9,8 +9,8 @@ use uuid::Uuid;
 use crate::api::dto::{
     tailors::{
         AccrueMonthlySalaryRequest, AdminTailorSummaryDto, AllocateTailorWorkRequest,
-        AtelierSummaryDto, CreateTailorRequest, TailorAdvanceRequest, TailorStatementDto,
-        UnallocatedTailorWorkDto, UpdateTailorRequest,
+        AtelierSummaryDto, BulkAllocateTailorWorkRequest, CreateTailorRequest,
+        TailorAdvanceRequest, TailorStatementDto, UnallocatedTailorWorkDto, UpdateTailorRequest,
     },
     worker::WorkerTailorDto,
 };
@@ -175,6 +175,34 @@ pub async fn allocate_work(
     let val = serde_json::to_value(&dto)
         .map_err(|e| AppError::Internal(format!("Serialize error: {e}")))?;
     gate.commit(StatusCode::CREATED, Some(dto.id), val).await
+}
+
+/// Admin: atomically allocate a uniform per-piece tailor split across multiple work items.
+pub async fn bulk_allocate_work(
+    State(state): State<AppState>,
+    admin: AdminUser,
+    IdempotencyKey(idem_key): IdempotencyKey,
+    Json(req): Json<BulkAllocateTailorWorkRequest>,
+) -> Result<Response, AppError> {
+    let mut gate = match begin_idempotent_tx(
+        &state.db,
+        admin.user_id(),
+        idem_key,
+        "POST",
+        "/api/v1/admin/tailors/allocate-bulk",
+        &req,
+    )
+    .await?
+    {
+        IdempotentGate::Replayed(resp) => return Ok(resp),
+        IdempotentGate::Proceed(g) => g,
+    };
+
+    let dto =
+        tailors::bulk_allocate_tailor_work_tx(gate.tx(), admin.user_id(), idem_key, &req).await?;
+    let val = serde_json::to_value(&dto)
+        .map_err(|e| AppError::Internal(format!("Serialize error: {e}")))?;
+    gate.commit(StatusCode::OK, None, val).await
 }
 
 /// Admin: post monthly salary for a `MONTHLY_SALARY` tailor (auto-nets advances, duplicate-month protected).

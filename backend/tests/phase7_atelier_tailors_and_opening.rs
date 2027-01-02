@@ -20,7 +20,7 @@ use uuid::Uuid;
 
 async fn assert_all_9_integrity_zero(pool: &PgPool, label: &str) {
     let checks = fetch_accounting_integrity_checks(pool).await.unwrap();
-    assert_eq!(checks.len(), 9, "Expected 9 accounting integrity checks");
+    assert_eq!(checks.len(), 10, "Expected 10 accounting integrity checks");
     for c in checks {
         assert_eq!(
             c.discrepancy_dzd, 0,

@@ -7,6 +7,7 @@ pub mod fabric_sales;
 pub mod fabrics;
 pub mod orders;
 pub mod ready_made;
+pub mod ready_made_batches;
 pub mod reports;
 pub mod tailors;
 

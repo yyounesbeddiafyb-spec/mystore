@@ -94,6 +94,7 @@ pub struct WorkerReadyMadeDto {
     pub id: Uuid,
     pub sku: Option<String>,
     pub title: String,
+    pub model_style: Option<String>,
     pub size_label: Option<String>,
     pub color: Option<String>,
     pub status: ReadyMadeStatus,

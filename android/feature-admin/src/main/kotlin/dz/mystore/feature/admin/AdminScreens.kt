@@ -197,6 +197,12 @@ fun AdminRootScreen(
                         state = state,
                         onCreateTailor = { viewModel.createTailor(it) },
                         onAllocateWork = { viewModel.allocateTailorWork(it) },
+                        onBulkAllocateWork = { viewModel.bulkAllocateTailorWork(it) },
+                        onOpenBatch = { viewModel.openReadyMadeBatch(it) },
+                        onAddFabricToBatch = { id, r -> viewModel.addFabricToBatch(id, r) },
+                        onReceiveFromBatch = { id, r -> viewModel.receiveFromBatch(id, r) },
+                        onCloseBatch = { id, r -> viewModel.closeReadyMadeBatch(id, r) },
+                        onProduceSingleReadyMade = { viewModel.produceSingleReadyMade(it) },
                         onOpenStatement = { viewModel.loadTailorStatement(it) },
                         onDismissStatement = { viewModel.clearTailorStatement() },
                         onGiveAdvance = { tid, amt, note -> viewModel.giveTailorAdvance(tid, amt, note) },
@@ -346,6 +352,10 @@ private fun AdminDashboardTab(
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
             KpiGlassTile("سحوبات المدراء (لا تؤثر على الربح)", AlgerianMoneyFormatter.formatDzd(dash.periodOwnerDrawsDzd), MyStoreColors.GoldAccent, Modifier.weight(1f))
             KpiGlassTile("المصاريف التشغيلية", AlgerianMoneyFormatter.formatDzd(dash.periodOperatingExpensesDzd), MyStoreColors.RoseGlow, Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            KpiGlassTile("قماش قيد التفصيل", AlgerianMoneyFormatter.formatDzd(dash.wipFabricValueDzd), MyStoreColors.CyanAccent, Modifier.weight(1f))
+            KpiGlassTile("قماش بالورشة (الجاهز)", AlgerianMoneyFormatter.formatDzd(dash.wipReadyMadeFabricValueDzd), MyStoreColors.GoldAccent, Modifier.weight(1f))
         }
 
         // Native 60 FPS Glassmorphism Bar Chart

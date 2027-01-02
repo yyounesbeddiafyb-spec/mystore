@@ -105,6 +105,22 @@ pub fn build_router(state: AppState) -> Router {
             post(ready_made::create_opening_ready_made),
         )
         .route(
+            "/api/v1/admin/ready-made/batches",
+            get(ready_made::list_ready_made_batches).post(ready_made::open_ready_made_batch),
+        )
+        .route(
+            "/api/v1/admin/ready-made/batches/{id}/add-fabric",
+            post(ready_made::add_fabric_to_batch),
+        )
+        .route(
+            "/api/v1/admin/ready-made/batches/{id}/receive",
+            post(ready_made::receive_from_batch),
+        )
+        .route(
+            "/api/v1/admin/ready-made/batches/{id}/close",
+            post(ready_made::close_ready_made_batch),
+        )
+        .route(
             "/api/v1/admin/ready-made/{id}/write-off",
             post(ready_made::write_off_ready_made),
         )
@@ -144,6 +160,10 @@ pub fn build_router(state: AppState) -> Router {
             get(tailors::list_unallocated_work),
         )
         .route("/api/v1/admin/tailors/allocate", post(tailors::allocate_work))
+        .route(
+            "/api/v1/admin/tailors/allocate-bulk",
+            post(tailors::bulk_allocate_work),
+        )
         .route(
             "/api/v1/admin/tailors/balance",
             get(cashbox::list_tailor_balances),

@@ -81,6 +81,17 @@ pub enum ReadyMadeStatus {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[sqlx(
+    type_name = "ready_made_batch_status",
+    rename_all = "SCREAMING_SNAKE_CASE"
+)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ReadyMadeBatchStatus {
+    Open,
+    Closed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
 #[sqlx(type_name = "fabric_movement_type", rename_all = "SCREAMING_SNAKE_CASE")]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum FabricMovementType {
@@ -90,6 +101,7 @@ pub enum FabricMovementType {
     OrderAllocation,
     OrderCancelReturn,
     ReadyMadeProduction,
+    ReadyMadeBatchReturn,
     AdjustmentIn,
     AdjustmentOut,
     Reversal,
@@ -199,6 +211,10 @@ pub enum JournalEventType {
     OrderDelivered,
     OrderCancelled,
     ReadyMadeProduced,
+    ReadyMadeBatchOpened,
+    ReadyMadeBatchFabricAdded,
+    ReadyMadeBatchReceived,
+    ReadyMadeBatchClosed,
     ReadyMadeSold,
     ReadyMadeDamaged,
     ReadyMadeReturned,

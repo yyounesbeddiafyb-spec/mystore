@@ -26,6 +26,7 @@ data class AdminUiState(
     val tailors: List<TailorBalanceDto> = emptyList(),
     val adminTailors: List<AdminTailorSummaryDto> = emptyList(),
     val unallocatedWork: List<UnallocatedTailorWorkDto> = emptyList(),
+    val readyMadeBatches: List<AdminReadyMadeBatchDto> = emptyList(),
     val atelierSummary: AtelierSummaryDto? = null,
     val selectedTailorStatement: TailorStatementDto? = null,
     val settings: ShopSettingsDto? = null,
@@ -97,6 +98,10 @@ class AdminViewModel(private val client: MyStoreClient) : ViewModel() {
                 is ApiResult.Success -> _state.update { it.copy(unallocatedWork = uw.data) }
                 else -> {}
             }
+            when (val rmb = client.executeRead { it.listReadyMadeBatches() }) {
+                is ApiResult.Success -> _state.update { it.copy(readyMadeBatches = rmb.data) }
+                else -> {}
+            }
             when (val asu = client.executeRead { it.getAtelierSummary() }) {
                 is ApiResult.Success -> _state.update { it.copy(atelierSummary = asu.data) }
                 else -> {}
@@ -141,6 +146,48 @@ class AdminViewModel(private val client: MyStoreClient) : ViewModel() {
             api.allocateTailorWork(key, req)
         }
     }
+
+    fun bulkAllocateTailorWork(req: BulkAllocateTailorWorkRequest) =
+        runMutation("تم التوزيع الجماعي وتحويل الباقي لكاس لاتولي بنجاح") {
+            client.executeIdempotentMutation("POST", "/api/v1/admin/tailors/allocate-bulk", req) { api, key ->
+                api.bulkAllocateTailorWork(key, req)
+            }
+        }
+
+    fun openReadyMadeBatch(req: OpenReadyMadeBatchRequest) =
+        runMutation("تم فتح دفعة قماش بالورشة وتحويل التكلفة إلى حساب قيد الإنتاج") {
+            client.executeIdempotentMutation("POST", "/api/v1/admin/ready-made/batches", req) { api, key ->
+                api.openReadyMadeBatch(key, req)
+            }
+        }
+
+    fun addFabricToBatch(batchId: String, req: AddBatchFabricRequest) =
+        runMutation("تمت إضافة القماش للدفعة بنجاح") {
+            client.executeIdempotentMutation("POST", "/api/v1/admin/ready-made/batches/$batchId/add-fabric", req) { api, key ->
+                api.addFabricToBatch(batchId, key, req)
+            }
+        }
+
+    fun receiveFromBatch(batchId: String, req: ReceiveReadyMadeBatchRequest) =
+        runMutation("تم استلام القطع الجاهزة وإدراجها في المخزون وقائمة التوزيع") {
+            client.executeIdempotentMutation("POST", "/api/v1/admin/ready-made/batches/$batchId/receive", req) { api, key ->
+                api.receiveFromBatch(batchId, key, req)
+            }
+        }
+
+    fun closeReadyMadeBatch(batchId: String, req: CloseReadyMadeBatchRequest) =
+        runMutation("تم إغلاق الدفعة وإرجاع الأمتار السليمة وتسوية الفروقات بدقة 0 دج") {
+            client.executeIdempotentMutation("POST", "/api/v1/admin/ready-made/batches/$batchId/close", req) { api, key ->
+                api.closeReadyMadeBatch(batchId, key, req)
+            }
+        }
+
+    fun produceSingleReadyMade(req: ProduceReadyMadeRequest) =
+        runMutation("تم تحويل القماش إلى قطعة جاهزة واحدة للمخزون") {
+            client.executeIdempotentMutation("POST", "/api/v1/ready-made/produce", req) { api, key ->
+                api.produceReadyMade(key, req)
+            }
+        }
 
     fun giveTailorAdvance(tailorId: String, amountDzd: Long, notes: String?) {
         val req = TailorAdvanceRequest(amountDzd = amountDzd, notes = notes?.takeIf { it.isNotBlank() })

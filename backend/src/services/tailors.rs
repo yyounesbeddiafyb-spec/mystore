@@ -7,10 +7,10 @@ use uuid::Uuid;
 use crate::api::dto::{
     tailors::{
         AccrueMonthlySalaryRequest, AdminTailorSummaryDto, AllocateTailorWorkRequest,
-        AtelierSummaryDto, CreateTailorRequest, TailorAdvanceDto, TailorAdvanceRequest,
-        TailorMonthlySalaryDto, TailorPayoutHistoryDto, TailorStatementDto,
-        TailorWorkAllocationDto, TailorWorkLineHistoryDto, UnallocatedTailorWorkDto,
-        UpdateTailorRequest,
+        AtelierSummaryDto, BulkAllocateTailorWorkRequest, BulkTailorWorkAllocationDto,
+        CreateTailorRequest, TailorAdvanceDto, TailorAdvanceRequest, TailorMonthlySalaryDto,
+        TailorPayoutHistoryDto, TailorStatementDto, TailorWorkAllocationDto,
+        TailorWorkLineHistoryDto, UnallocatedTailorWorkDto, UpdateTailorRequest,
     },
     worker::WorkerTailorDto,
 };
@@ -21,8 +21,8 @@ use crate::db::{
 use crate::domain::{
     pricing::{split_tailor_decrease, split_tailor_increase},
     roles::{
-        JournalEventType, OrderItemStatus, OrderType, ReadyMadeStatus, TailorCompType,
-        TailorLedgerType, UserRole,
+        JournalEventType, OrderItemKind, OrderItemStatus, OrderType, ReadyMadeStatus,
+        TailorCompType, TailorLedgerType, UserRole,
     },
 };
 use crate::error::AppError;
@@ -350,16 +350,24 @@ pub async fn update_tailor_tx(
 struct UnallocatedRow {
     source_type: String,
     source_id: Uuid,
+    work_category: String,
+    item_kind: Option<OrderItemKind>,
     title: String,
     order_number: Option<i64>,
     order_type: Option<OrderType>,
     customer_name: Option<String>,
+    batch_id: Option<Uuid>,
+    batch_number: Option<i64>,
+    batch_title: Option<String>,
+    model_style: Option<String>,
+    size_label: Option<String>,
     status_label: String,
     pool_amount_dzd: i64,
     created_at: DateTime<Utc>,
 }
 
-/// Lists all accrued tailoring items sitting in `UNIFIED_POOL` awaiting Admin allocation.
+/// Lists all accrued tailoring items sitting in `UNIFIED_POOL` awaiting Admin allocation,
+/// cleanly tagged by isolated Atelier category (`TAILORING` | `BRICOLE` | `READY_MADE`).
 pub async fn list_unallocated_tailor_work(
     pool: &PgPool,
 ) -> Result<Vec<UnallocatedTailorWorkDto>, AppError> {
@@ -368,11 +376,18 @@ pub async fn list_unallocated_tailor_work(
         SELECT
             'ORDER_ITEM'::TEXT AS source_type,
             oi.id AS source_id,
+            CASE WHEN oi.item_kind = 'BRICOLE' THEN 'BRICOLE' ELSE 'TAILORING' END::TEXT AS work_category,
+            oi.item_kind AS item_kind,
             oi.description AS title,
             o.order_number AS order_number,
             o.order_type AS order_type,
             o.customer_name_snapshot AS customer_name,
-            o.status::TEXT AS status_label,
+            NULL::UUID AS batch_id,
+            NULL::BIGINT AS batch_number,
+            NULL::TEXT AS batch_title,
+            NULL::TEXT AS model_style,
+            NULL::TEXT AS size_label,
+            oi.item_status::TEXT AS status_label,
             tle.amount_dzd AS pool_amount_dzd,
             tle.created_at AS created_at
         FROM tailor_ledger_entries tle
@@ -388,16 +403,24 @@ pub async fn list_unallocated_tailor_work(
         SELECT
             'READY_MADE'::TEXT AS source_type,
             rm.id AS source_id,
+            'READY_MADE'::TEXT AS work_category,
+            NULL::order_item_kind AS item_kind,
             rm.title AS title,
             NULL::BIGINT AS order_number,
             NULL::order_type AS order_type,
             NULL::TEXT AS customer_name,
+            b.id AS batch_id,
+            b.batch_number AS batch_number,
+            b.title AS batch_title,
+            rm.model_style AS model_style,
+            rm.size_label AS size_label,
             rm.status::TEXT AS status_label,
             tle.amount_dzd AS pool_amount_dzd,
             tle.created_at AS created_at
         FROM tailor_ledger_entries tle
         JOIN tailors t ON t.id = tle.tailor_id AND t.is_default_pool = TRUE
         JOIN ready_made_abayas rm ON rm.id = tle.ready_made_abaya_id
+        LEFT JOIN ready_made_batches b ON b.id = rm.batch_id
         WHERE tle.entry_type = 'READY_MADE_ACCRUAL'
           AND tle.amount_dzd > 0
           AND NOT EXISTS (
@@ -415,10 +438,17 @@ pub async fn list_unallocated_tailor_work(
         .map(|r| UnallocatedTailorWorkDto {
             source_type: r.source_type,
             source_id: r.source_id,
+            work_category: r.work_category,
+            item_kind: r.item_kind,
             title: r.title,
             order_number: r.order_number,
             order_type: r.order_type,
             customer_name: r.customer_name,
+            batch_id: r.batch_id,
+            batch_number: r.batch_number,
+            batch_title: r.batch_title,
+            model_style: r.model_style,
+            size_label: r.size_label,
             status_label: r.status_label,
             pool_amount_dzd: r.pool_amount_dzd,
             created_at: r.created_at,
@@ -1275,11 +1305,110 @@ pub async fn accrue_monthly_salary_tx(
     })
 }
 
+/// Admin: atomically allocates a uniform per-piece tailor split across 1..=100 unallocated work items
+/// (e.g., all abayas produced in one Ready-Made batch). Fails atomically if any item is invalid or already allocated.
+pub async fn bulk_allocate_tailor_work_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    admin_user_id: Uuid,
+    idempotency_key: Uuid,
+    req: &BulkAllocateTailorWorkRequest,
+) -> Result<BulkTailorWorkAllocationDto, AppError> {
+    if req.items.is_empty() {
+        return Err(AppError::validation(
+            "يجب اختيار قطعة واحدة على الأقل للتوزيع الجماعي",
+        ));
+    }
+    if req.items.len() > 100 {
+        return Err(AppError::validation(
+            "لا يمكن توزيع أكثر من 100 قطعة في عملية واحدة",
+        ));
+    }
+    if req.lines.is_empty() {
+        return Err(AppError::validation(
+            "يجب اختيار خياط واحد على الأقل للتوزيع الجماعي",
+        ));
+    }
+
+    let mut seen_targets: HashSet<(String, Uuid)> = HashSet::with_capacity(req.items.len());
+    let mut normalized_items: Vec<(String, Uuid)> = Vec::with_capacity(req.items.len());
+    for item in &req.items {
+        let st = item.source_type.trim().to_uppercase();
+        if st != "ORDER_ITEM" && st != "READY_MADE" {
+            return Err(AppError::validation(
+                "نوع العمل يجب أن يكون ORDER_ITEM أو READY_MADE",
+            ));
+        }
+        if !seen_targets.insert((st.clone(), item.source_id)) {
+            return Err(AppError::validation(
+                "تم تكرار نفس القطعة أكثر من مرة في التوزيع الجماعي",
+            ));
+        }
+        normalized_items.push((st, item.source_id));
+    }
+
+    // Preserve Global Lock Order: Level 2 (orders / ORDER_ITEM) before Level 3 (ready_made_abayas / READY_MADE)
+    normalized_items.sort_by_key(|(st, id)| (if st == "ORDER_ITEM" { 0u8 } else { 1u8 }, *id));
+
+    let mut allocated_count: usize = 0;
+    let mut total_pool_dzd: i64 = 0;
+    let mut total_piece_rate_dzd: i64 = 0;
+    let mut total_atelier_retained_dzd: i64 = 0;
+
+    for (source_type, source_id) in normalized_items {
+        let lines = req
+            .lines
+            .iter()
+            .map(|l| crate::api::dto::tailors::AllocateWorkLineInput {
+                tailor_id: l.tailor_id,
+                payable_amount_dzd: l.payable_amount_dzd,
+                productivity_value_dzd: l.productivity_value_dzd,
+                role_note: l.role_note.clone(),
+            })
+            .collect();
+        let single_req = AllocateTailorWorkRequest {
+            source_type,
+            source_id,
+            lines,
+            notes: req.notes.clone(),
+        };
+        let dto = allocate_tailor_work_tx(tx, admin_user_id, idempotency_key, &single_req).await?;
+        allocated_count += 1;
+        total_pool_dzd += dto.pool_amount_dzd;
+        total_piece_rate_dzd += dto.piece_rate_total_dzd;
+        total_atelier_retained_dzd += dto.atelier_retained_dzd;
+    }
+
+    record_audit_log(
+        tx,
+        Some(admin_user_id),
+        "TAILOR_WORK_BULK_ALLOCATED",
+        "TAILOR_WORK_ALLOCATION",
+        None,
+        req.notes.as_deref(),
+        None,
+        Some(serde_json::json!({
+            "allocated_count": allocated_count,
+            "total_pool_dzd": total_pool_dzd,
+            "total_piece_rate_dzd": total_piece_rate_dzd,
+            "total_atelier_retained_dzd": total_atelier_retained_dzd
+        })),
+    )
+    .await?;
+
+    Ok(BulkTailorWorkAllocationDto {
+        allocated_count,
+        total_pool_dzd,
+        total_piece_rate_dzd,
+        total_atelier_retained_dzd,
+    })
+}
+
 #[derive(Debug, FromRow)]
 struct WorkLineHistRow {
     allocation_id: Uuid,
     source_type: String,
     source_id: Uuid,
+    work_category: String,
     title: String,
     pool_amount_dzd: i64,
     payable_amount_dzd: i64,
@@ -1344,6 +1473,11 @@ pub async fn get_tailor_statement(
             a.id AS allocation_id,
             a.source_type,
             COALESCE(a.order_item_id, a.ready_made_abaya_id) AS source_id,
+            CASE
+                WHEN a.source_type = 'READY_MADE' THEN 'READY_MADE'
+                WHEN (SELECT oi.item_kind FROM order_items oi WHERE oi.id = a.order_item_id) = 'BRICOLE' THEN 'BRICOLE'
+                ELSE 'TAILORING'
+            END::TEXT AS work_category,
             COALESCE(
                 (SELECT CONCAT('طلب #', o.order_number, ' — ', oi.description)
                  FROM order_items oi JOIN orders o ON o.id = oi.order_id
@@ -1411,6 +1545,7 @@ pub async fn get_tailor_statement(
                 allocation_id: r.allocation_id,
                 source_type: r.source_type,
                 source_id: r.source_id,
+                work_category: r.work_category,
                 title: r.title,
                 pool_amount_dzd: r.pool_amount_dzd,
                 payable_amount_dzd: r.payable_amount_dzd,
@@ -1450,7 +1585,20 @@ pub async fn get_tailor_statement(
     })
 }
 
-/// Computes the Atelier P&L ("كاس وفائدة لاتولي") summary for Admin.
+#[derive(Debug, FromRow)]
+struct AtelierCategoryBreakdownRow {
+    tailoring_allocated_pool_dzd: i64,
+    tailoring_atelier_retained_dzd: i64,
+    tailoring_allocated_count: i64,
+    bricole_allocated_pool_dzd: i64,
+    bricole_atelier_retained_dzd: i64,
+    bricole_allocated_count: i64,
+    ready_made_allocated_pool_dzd: i64,
+    ready_made_atelier_retained_dzd: i64,
+    ready_made_allocated_count: i64,
+}
+
+/// Computes the Atelier P&L ("كاس وفائدة لاتولي") summary for Admin with isolated category breakdowns.
 pub async fn get_atelier_summary(pool: &PgPool) -> Result<AtelierSummaryDto, AppError> {
     let unallocated_items_count: i64 = sqlx::query_scalar(
         r#"
@@ -1505,6 +1653,40 @@ pub async fn get_atelier_summary(pool: &PgPool) -> Result<AtelierSummaryDto, App
     .await
     .map_err(AppError::from_db_err)?;
 
+    let breakdown: AtelierCategoryBreakdownRow = sqlx::query_as(
+        r#"
+        SELECT
+            COALESCE(SUM(a.pool_amount_dzd) FILTER (WHERE a.source_type = 'ORDER_ITEM' AND COALESCE(oi.item_kind::TEXT, '') <> 'BRICOLE'), 0)::BIGINT AS tailoring_allocated_pool_dzd,
+            COALESCE(SUM(a.atelier_retained_dzd) FILTER (WHERE a.source_type = 'ORDER_ITEM' AND COALESCE(oi.item_kind::TEXT, '') <> 'BRICOLE'), 0)::BIGINT AS tailoring_atelier_retained_dzd,
+            COUNT(*) FILTER (WHERE a.source_type = 'ORDER_ITEM' AND COALESCE(oi.item_kind::TEXT, '') <> 'BRICOLE')::BIGINT AS tailoring_allocated_count,
+            COALESCE(SUM(a.pool_amount_dzd) FILTER (WHERE a.source_type = 'ORDER_ITEM' AND oi.item_kind = 'BRICOLE'), 0)::BIGINT AS bricole_allocated_pool_dzd,
+            COALESCE(SUM(a.atelier_retained_dzd) FILTER (WHERE a.source_type = 'ORDER_ITEM' AND oi.item_kind = 'BRICOLE'), 0)::BIGINT AS bricole_atelier_retained_dzd,
+            COUNT(*) FILTER (WHERE a.source_type = 'ORDER_ITEM' AND oi.item_kind = 'BRICOLE')::BIGINT AS bricole_allocated_count,
+            COALESCE(SUM(a.pool_amount_dzd) FILTER (WHERE a.source_type = 'READY_MADE'), 0)::BIGINT AS ready_made_allocated_pool_dzd,
+            COALESCE(SUM(a.atelier_retained_dzd) FILTER (WHERE a.source_type = 'READY_MADE'), 0)::BIGINT AS ready_made_atelier_retained_dzd,
+            COUNT(*) FILTER (WHERE a.source_type = 'READY_MADE')::BIGINT AS ready_made_allocated_count
+        FROM tailor_work_allocations a
+        LEFT JOIN order_items oi ON oi.id = a.order_item_id
+        "#,
+    )
+    .fetch_one(pool)
+    .await
+    .map_err(AppError::from_db_err)?;
+
+    let open_ready_made_batches_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*)::BIGINT FROM ready_made_batches WHERE status = 'OPEN'",
+    )
+    .fetch_one(pool)
+    .await
+    .map_err(AppError::from_db_err)?;
+
+    let wip_ready_made_fabric_dzd: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(balance_dzd, 0)::BIGINT FROM v_account_balances WHERE code = 1232",
+    )
+    .fetch_one(pool)
+    .await
+    .map_err(AppError::from_db_err)?;
+
     let total_monthly_salaries_dzd: i64 = sqlx::query_scalar(
         "SELECT COALESCE(balance_dzd, 0)::BIGINT FROM v_account_balances WHERE code = 5110",
     )
@@ -1524,5 +1706,16 @@ pub async fn get_atelier_summary(pool: &PgPool) -> Result<AtelierSummaryDto, App
         atelier_net_profit_dzd,
         named_tailors_payable_dzd,
         total_tailor_advances_dzd,
+        tailoring_allocated_pool_dzd: breakdown.tailoring_allocated_pool_dzd,
+        tailoring_atelier_retained_dzd: breakdown.tailoring_atelier_retained_dzd,
+        tailoring_allocated_count: breakdown.tailoring_allocated_count,
+        bricole_allocated_pool_dzd: breakdown.bricole_allocated_pool_dzd,
+        bricole_atelier_retained_dzd: breakdown.bricole_atelier_retained_dzd,
+        bricole_allocated_count: breakdown.bricole_allocated_count,
+        ready_made_allocated_pool_dzd: breakdown.ready_made_allocated_pool_dzd,
+        ready_made_atelier_retained_dzd: breakdown.ready_made_atelier_retained_dzd,
+        ready_made_allocated_count: breakdown.ready_made_allocated_count,
+        open_ready_made_batches_count,
+        wip_ready_made_fabric_dzd,
     })
 }

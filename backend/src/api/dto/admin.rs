@@ -109,15 +109,54 @@ pub struct AdminReadyMadeDto {
     pub color: Option<String>,
     pub status: ReadyMadeStatus,
     pub is_opening_stock: bool,
+    pub batch_id: Option<Uuid>,
+    pub model_style: Option<String>,
     pub fabric_id: Option<Uuid>,
     pub fabric_name: String,
     pub fabric_length_cm: Option<i32>,
     pub fabric_cost_dzd: i64,
+    pub fabric_cost_adjustment_dzd: i64,
     pub tailoring_cost_dzd: i64,
     pub atelier_retained_dzd: i64,
     pub unit_cost_dzd: i64,
     pub suggested_sale_price_dzd: Option<i64>,
     pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct AdminReadyMadeBatchFabricDto {
+    pub id: Uuid,
+    pub fabric_id: Uuid,
+    pub fabric_name: String,
+    pub initial_cm: i64,
+    pub remaining_cm: i64,
+    pub returned_cm: i64,
+    pub consumed_cm: i64,
+    pub initial_cost_dzd: i64,
+    pub remaining_cost_dzd: i64,
+    pub returned_cost_dzd: i64,
+    pub purchase_price_snapshot_dzd: i64,
+    pub produced_count: i64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct AdminReadyMadeBatchDto {
+    pub id: Uuid,
+    pub batch_number: i64,
+    pub title: String,
+    pub status: crate::domain::roles::ReadyMadeBatchStatus,
+    pub notes: Option<String>,
+    pub opened_at: DateTime<Utc>,
+    pub closed_at: Option<DateTime<Utc>>,
+    pub total_initial_cm: i64,
+    pub total_remaining_cm: i64,
+    pub total_returned_cm: i64,
+    pub total_initial_cost_dzd: i64,
+    pub total_remaining_cost_dzd: i64,
+    pub total_produced_count: i64,
+    pub total_tailoring_cost_dzd: i64,
+    pub fabrics: Vec<AdminReadyMadeBatchFabricDto>,
+    pub abayas: Vec<AdminReadyMadeDto>,
 }
 
 #[derive(Debug, Serialize)]

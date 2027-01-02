@@ -9,15 +9,17 @@ use uuid::Uuid;
 use crate::api::dto::{
     admin::AdminReadyMadeDto,
     common::{
-        CreateOpeningReadyMadeRequest, ProduceReadyMadeRequest, ReadyMadeQuery,
-        ReturnReadyMadeRequest, SellReadyMadeRequest, WriteOffReadyMadeRequest,
+        AddBatchFabricRequest, CloseReadyMadeBatchRequest, CreateOpeningReadyMadeRequest,
+        OpenReadyMadeBatchRequest, ProduceReadyMadeRequest, ReadyMadeBatchesQuery, ReadyMadeQuery,
+        ReceiveReadyMadeBatchRequest, ReturnReadyMadeRequest, SellReadyMadeRequest,
+        WriteOffReadyMadeRequest,
     },
     worker::WorkerReadyMadeDto,
 };
 use crate::auth::extractors::{AdminUser, AuthenticatedUser};
 use crate::error::AppError;
 use crate::middleware::idempotency::{IdempotencyKey, IdempotentGate, begin_idempotent_tx};
-use crate::services::ready_made;
+use crate::services::{ready_made, ready_made_batches};
 use crate::state::AppState;
 
 pub async fn list_ready_made(
@@ -193,4 +195,147 @@ pub async fn create_opening_ready_made(
     let val = serde_json::to_value(&dtos)
         .map_err(|e| AppError::Internal(format!("Serialize error: {e}")))?;
     gate.commit(StatusCode::CREATED, first_id, val).await
+}
+
+pub async fn list_ready_made_batches(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+    Query(q): Query<ReadyMadeBatchesQuery>,
+) -> Result<Response, AppError> {
+    let items = ready_made_batches::list_ready_made_batches(&state.db, q.status).await?;
+    Ok(Json(items).into_response())
+}
+
+pub async fn open_ready_made_batch(
+    State(state): State<AppState>,
+    admin: AdminUser,
+    IdempotencyKey(idem_key): IdempotencyKey,
+    Json(req): Json<OpenReadyMadeBatchRequest>,
+) -> Result<Response, AppError> {
+    let mut gate = match begin_idempotent_tx(
+        &state.db,
+        admin.user_id(),
+        idem_key,
+        "POST",
+        "/api/v1/admin/ready-made/batches",
+        &req,
+    )
+    .await?
+    {
+        IdempotentGate::Replayed(resp) => return Ok(resp),
+        IdempotentGate::Proceed(g) => g,
+    };
+
+    let dto =
+        ready_made_batches::open_ready_made_batch_tx(gate.tx(), admin.user_id(), idem_key, &req)
+            .await?;
+    let id = dto.id;
+    let val = serde_json::to_value(&dto)
+        .map_err(|e| AppError::Internal(format!("Serialize error: {e}")))?;
+    gate.commit(StatusCode::CREATED, Some(id), val).await
+}
+
+pub async fn add_fabric_to_batch(
+    State(state): State<AppState>,
+    admin: AdminUser,
+    IdempotencyKey(idem_key): IdempotencyKey,
+    Path(batch_id): Path<Uuid>,
+    Json(req): Json<AddBatchFabricRequest>,
+) -> Result<Response, AppError> {
+    let endpoint = format!("/api/v1/admin/ready-made/batches/{batch_id}/add-fabric");
+    let mut gate = match begin_idempotent_tx(
+        &state.db,
+        admin.user_id(),
+        idem_key,
+        "POST",
+        &endpoint,
+        &req,
+    )
+    .await?
+    {
+        IdempotentGate::Replayed(resp) => return Ok(resp),
+        IdempotentGate::Proceed(g) => g,
+    };
+
+    let dto = ready_made_batches::add_fabric_to_batch_tx(
+        gate.tx(),
+        admin.user_id(),
+        idem_key,
+        batch_id,
+        &req,
+    )
+    .await?;
+    let val = serde_json::to_value(&dto)
+        .map_err(|e| AppError::Internal(format!("Serialize error: {e}")))?;
+    gate.commit(StatusCode::OK, Some(batch_id), val).await
+}
+
+pub async fn receive_from_batch(
+    State(state): State<AppState>,
+    admin: AdminUser,
+    IdempotencyKey(idem_key): IdempotencyKey,
+    Path(batch_id): Path<Uuid>,
+    Json(req): Json<ReceiveReadyMadeBatchRequest>,
+) -> Result<Response, AppError> {
+    let endpoint = format!("/api/v1/admin/ready-made/batches/{batch_id}/receive");
+    let mut gate = match begin_idempotent_tx(
+        &state.db,
+        admin.user_id(),
+        idem_key,
+        "POST",
+        &endpoint,
+        &req,
+    )
+    .await?
+    {
+        IdempotentGate::Replayed(resp) => return Ok(resp),
+        IdempotentGate::Proceed(g) => g,
+    };
+
+    let dto = ready_made_batches::receive_from_batch_tx(
+        gate.tx(),
+        admin.user_id(),
+        idem_key,
+        batch_id,
+        &req,
+    )
+    .await?;
+    let val = serde_json::to_value(&dto)
+        .map_err(|e| AppError::Internal(format!("Serialize error: {e}")))?;
+    gate.commit(StatusCode::OK, Some(batch_id), val).await
+}
+
+pub async fn close_ready_made_batch(
+    State(state): State<AppState>,
+    admin: AdminUser,
+    IdempotencyKey(idem_key): IdempotencyKey,
+    Path(batch_id): Path<Uuid>,
+    Json(req): Json<CloseReadyMadeBatchRequest>,
+) -> Result<Response, AppError> {
+    let endpoint = format!("/api/v1/admin/ready-made/batches/{batch_id}/close");
+    let mut gate = match begin_idempotent_tx(
+        &state.db,
+        admin.user_id(),
+        idem_key,
+        "POST",
+        &endpoint,
+        &req,
+    )
+    .await?
+    {
+        IdempotentGate::Replayed(resp) => return Ok(resp),
+        IdempotentGate::Proceed(g) => g,
+    };
+
+    let dto = ready_made_batches::close_ready_made_batch_tx(
+        gate.tx(),
+        admin.user_id(),
+        idem_key,
+        batch_id,
+        &req,
+    )
+    .await?;
+    let val = serde_json::to_value(&dto)
+        .map_err(|e| AppError::Internal(format!("Serialize error: {e}")))?;
+    gate.commit(StatusCode::OK, Some(batch_id), val).await
 }

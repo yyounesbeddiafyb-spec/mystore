@@ -104,3 +104,16 @@ enum class TailorCompType(val labelAr: String) {
     @SerialName("PIECE_RATE") PIECE_RATE("بالقطعة"),
     @SerialName("MONTHLY_SALARY") MONTHLY_SALARY("شهري")
 }
+
+@Serializable
+enum class ReadyMadeBatchStatus(val labelAr: String) {
+    @SerialName("OPEN") OPEN("مفتوحة بالورشة"),
+    @SerialName("CLOSED") CLOSED("مغلقة")
+}
+
+@Serializable
+enum class AtelierWorkCategory(val labelAr: String) {
+    @SerialName("TAILORING") TAILORING("تفصيل وخياطة"),
+    @SerialName("BRICOLE") BRICOLE("بريكول وتعديلات"),
+    @SerialName("READY_MADE") READY_MADE("عبايات جاهزة")
+}

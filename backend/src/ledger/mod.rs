@@ -13,6 +13,7 @@ pub mod coa {
     pub const FABRIC_INVENTORY: i16 = 1210;
     pub const READY_MADE_INVENTORY: i16 = 1220;
     pub const WIP_FABRIC: i16 = 1230;
+    pub const WIP_READY_MADE_FABRIC: i16 = 1232;
     pub const WIP_TAILORING: i16 = 1235;
 
     // Liabilities (CREDIT normal)

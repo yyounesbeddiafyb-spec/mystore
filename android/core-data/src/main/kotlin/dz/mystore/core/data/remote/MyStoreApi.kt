@@ -210,6 +210,38 @@ interface MyStoreApi {
         @Body req: CreateOpeningReadyMadeRequest
     ): Response<List<AdminReadyMadeDto>>
 
+    @GET("api/v1/admin/ready-made/batches")
+    suspend fun listReadyMadeBatches(
+        @Query("status") status: String? = null
+    ): Response<List<AdminReadyMadeBatchDto>>
+
+    @POST("api/v1/admin/ready-made/batches")
+    suspend fun openReadyMadeBatch(
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body req: OpenReadyMadeBatchRequest
+    ): Response<AdminReadyMadeBatchDto>
+
+    @POST("api/v1/admin/ready-made/batches/{id}/add-fabric")
+    suspend fun addFabricToBatch(
+        @Path("id") batchId: String,
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body req: AddBatchFabricRequest
+    ): Response<AdminReadyMadeBatchDto>
+
+    @POST("api/v1/admin/ready-made/batches/{id}/receive")
+    suspend fun receiveFromBatch(
+        @Path("id") batchId: String,
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body req: ReceiveReadyMadeBatchRequest
+    ): Response<AdminReadyMadeBatchDto>
+
+    @POST("api/v1/admin/ready-made/batches/{id}/close")
+    suspend fun closeReadyMadeBatch(
+        @Path("id") batchId: String,
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body req: CloseReadyMadeBatchRequest
+    ): Response<AdminReadyMadeBatchDto>
+
     @POST("api/v1/admin/opening-balance")
     suspend fun createOpeningBalance(
         @Header("Idempotency-Key") idempotencyKey: String,
@@ -242,6 +274,12 @@ interface MyStoreApi {
         @Header("Idempotency-Key") idempotencyKey: String,
         @Body req: AllocateTailorWorkRequest
     ): Response<TailorWorkAllocationDto>
+
+    @POST("api/v1/admin/tailors/allocate-bulk")
+    suspend fun bulkAllocateTailorWork(
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body req: BulkAllocateTailorWorkRequest
+    ): Response<BulkTailorWorkAllocationDto>
 
     @GET("api/v1/admin/tailors/{id}/statement")
     suspend fun getTailorStatement(@Path("id") tailorId: String): Response<TailorStatementDto>

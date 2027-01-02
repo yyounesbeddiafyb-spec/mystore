@@ -8,6 +8,7 @@ import dz.mystore.core.model.OrderItemKind
 import dz.mystore.core.model.OrderItemStatus
 import dz.mystore.core.model.OrderStatus
 import dz.mystore.core.model.OrderType
+import dz.mystore.core.model.ReadyMadeBatchStatus
 import dz.mystore.core.model.ReadyMadeStatus
 import dz.mystore.core.model.ReconciliationStatus
 import dz.mystore.core.model.TailorCompType
@@ -134,6 +135,7 @@ data class WorkerReadyMadeDto(
     val id: String,
     val sku: String? = null,
     val title: String,
+    @SerialName("model_style") val modelStyle: String? = null,
     @SerialName("size_label") val sizeLabel: String? = null,
     val color: String? = null,
     val status: ReadyMadeStatus,
@@ -444,6 +446,7 @@ data class AdminDashboardReportDto(
     @SerialName("ready_made_in_stock_count") val readyMadeInStockCount: Long,
     @SerialName("ready_made_inventory_value_dzd") val readyMadeInventoryValueDzd: Long,
     @SerialName("wip_fabric_value_dzd") val wipFabricValueDzd: Long,
+    @SerialName("wip_ready_made_fabric_value_dzd") val wipReadyMadeFabricValueDzd: Long = 0,
     @SerialName("open_deposits_liability_dzd") val openDepositsLiabilityDzd: Long,
     @SerialName("open_customer_debts_dzd") val openCustomerDebtsDzd: Long,
     @SerialName("tailor_payable_liability_dzd") val tailorPayableLiabilityDzd: Long,
@@ -529,12 +532,120 @@ data class CreateOpeningReadyMadeRequest(
 data class AdminReadyMadeDto(
     val id: String,
     val title: String,
+    @SerialName("model_style") val modelStyle: String? = null,
     @SerialName("size_label") val sizeLabel: String? = null,
     val color: String? = null,
     val status: ReadyMadeStatus,
     @SerialName("is_opening_stock") val isOpeningStock: Boolean = false,
+    @SerialName("batch_id") val batchId: String? = null,
+    @SerialName("fabric_name") val fabricName: String = "",
+    @SerialName("fabric_length_cm") val fabricLengthCm: Int? = null,
+    @SerialName("fabric_cost_dzd") val fabricCostDzd: Long = 0,
+    @SerialName("fabric_cost_adjustment_dzd") val fabricCostAdjustmentDzd: Long = 0,
+    @SerialName("tailoring_cost_dzd") val tailoringCostDzd: Long = 0,
+    @SerialName("atelier_retained_dzd") val atelierRetainedDzd: Long = 0,
     @SerialName("unit_cost_dzd") val unitCostDzd: Long,
     @SerialName("suggested_sale_price_dzd") val suggestedSalePriceDzd: Long? = null
+)
+
+@Serializable
+data class AdminReadyMadeBatchFabricDto(
+    val id: String,
+    @SerialName("fabric_id") val fabricId: String,
+    @SerialName("fabric_name") val fabricName: String,
+    @SerialName("initial_cm") val initialCm: Long,
+    @SerialName("remaining_cm") val remainingCm: Long,
+    @SerialName("returned_cm") val returnedCm: Long,
+    @SerialName("consumed_cm") val consumedCm: Long,
+    @SerialName("initial_cost_dzd") val initialCostDzd: Long,
+    @SerialName("remaining_cost_dzd") val remainingCostDzd: Long,
+    @SerialName("returned_cost_dzd") val returnedCostDzd: Long,
+    @SerialName("purchase_price_snapshot_dzd") val purchasePriceSnapshotDzd: Long,
+    @SerialName("produced_count") val producedCount: Long
+)
+
+@Serializable
+data class AdminReadyMadeBatchDto(
+    val id: String,
+    @SerialName("batch_number") val batchNumber: Long,
+    val title: String,
+    val status: ReadyMadeBatchStatus,
+    val notes: String? = null,
+    @SerialName("opened_at") val openedAt: String,
+    @SerialName("closed_at") val closedAt: String? = null,
+    @SerialName("total_initial_cm") val totalInitialCm: Long,
+    @SerialName("total_remaining_cm") val totalRemainingCm: Long,
+    @SerialName("total_returned_cm") val totalReturnedCm: Long,
+    @SerialName("total_initial_cost_dzd") val totalInitialCostDzd: Long,
+    @SerialName("total_remaining_cost_dzd") val totalRemainingCostDzd: Long,
+    @SerialName("total_produced_count") val totalProducedCount: Long,
+    @SerialName("total_tailoring_cost_dzd") val totalTailoringCostDzd: Long,
+    val fabrics: List<AdminReadyMadeBatchFabricDto> = emptyList(),
+    val abayas: List<AdminReadyMadeDto> = emptyList()
+)
+
+@Serializable
+data class BatchFabricInput(
+    @SerialName("fabric_id") val fabricId: String,
+    @SerialName("length_cm") val lengthCm: Int
+)
+
+@Serializable
+data class OpenReadyMadeBatchRequest(
+    val title: String,
+    val fabrics: List<BatchFabricInput>,
+    val notes: String? = null
+)
+
+@Serializable
+data class AddBatchFabricRequest(
+    val fabrics: List<BatchFabricInput>,
+    val notes: String? = null
+)
+
+@Serializable
+data class ReceiveBatchAbayaGroupInput(
+    @SerialName("batch_fabric_id") val batchFabricId: String,
+    val title: String,
+    @SerialName("model_style") val modelStyle: String? = null,
+    @SerialName("size_label") val sizeLabel: String? = null,
+    val color: String? = null,
+    val quantity: Int = 1,
+    @SerialName("length_cm_per_piece") val lengthCmPerPiece: Int,
+    @SerialName("tailoring_cost_dzd") val tailoringCostDzd: Long,
+    @SerialName("suggested_sale_price_dzd") val suggestedSalePriceDzd: Long? = null
+)
+
+@Serializable
+data class ReceiveReadyMadeBatchRequest(
+    val items: List<ReceiveBatchAbayaGroupInput>,
+    val notes: String? = null
+)
+
+@Serializable
+data class BatchFabricReturnInput(
+    @SerialName("batch_fabric_id") val batchFabricId: String,
+    @SerialName("return_cm") val returnCm: Long = 0
+)
+
+@Serializable
+data class CloseBatchAbayaGroupInput(
+    @SerialName("batch_fabric_id") val batchFabricId: String,
+    val title: String,
+    @SerialName("model_style") val modelStyle: String? = null,
+    @SerialName("size_label") val sizeLabel: String? = null,
+    val color: String? = null,
+    val quantity: Int = 1,
+    @SerialName("length_cm_per_piece") val lengthCmPerPiece: Int? = null,
+    @SerialName("tailoring_cost_dzd") val tailoringCostDzd: Long,
+    @SerialName("suggested_sale_price_dzd") val suggestedSalePriceDzd: Long? = null
+)
+
+@Serializable
+data class CloseReadyMadeBatchRequest(
+    val returns: List<BatchFabricReturnInput> = emptyList(),
+    @SerialName("final_items") val finalItems: List<CloseBatchAbayaGroupInput> = emptyList(),
+    val notes: String? = null
 )
 
 @Serializable
@@ -567,10 +678,17 @@ data class AdminTailorSummaryDto(
 data class UnallocatedTailorWorkDto(
     @SerialName("source_type") val sourceType: String,
     @SerialName("source_id") val sourceId: String,
+    @SerialName("work_category") val workCategory: String = "TAILORING",
+    @SerialName("item_kind") val itemKind: OrderItemKind? = null,
     val title: String,
     @SerialName("order_number") val orderNumber: Long? = null,
     @SerialName("order_type") val orderType: OrderType? = null,
     @SerialName("customer_name") val customerName: String? = null,
+    @SerialName("batch_id") val batchId: String? = null,
+    @SerialName("batch_number") val batchNumber: Long? = null,
+    @SerialName("batch_title") val batchTitle: String? = null,
+    @SerialName("model_style") val modelStyle: String? = null,
+    @SerialName("size_label") val sizeLabel: String? = null,
     @SerialName("status_label") val statusLabel: String,
     @SerialName("pool_amount_dzd") val poolAmountDzd: Long,
     @SerialName("created_at") val createdAt: String
@@ -590,6 +708,27 @@ data class AllocateTailorWorkRequest(
     @SerialName("source_id") val sourceId: String,
     val lines: List<AllocateWorkLineInput>,
     val notes: String? = null
+)
+
+@Serializable
+data class BulkAllocateTargetInput(
+    @SerialName("source_type") val sourceType: String,
+    @SerialName("source_id") val sourceId: String
+)
+
+@Serializable
+data class BulkAllocateTailorWorkRequest(
+    val items: List<BulkAllocateTargetInput>,
+    val lines: List<AllocateWorkLineInput>,
+    val notes: String? = null
+)
+
+@Serializable
+data class BulkTailorWorkAllocationDto(
+    @SerialName("allocated_count") val allocatedCount: Int,
+    @SerialName("total_pool_dzd") val totalPoolDzd: Long,
+    @SerialName("total_piece_rate_dzd") val totalPieceRateDzd: Long,
+    @SerialName("total_atelier_retained_dzd") val totalAtelierRetainedDzd: Long
 )
 
 @Serializable
@@ -627,6 +766,7 @@ data class TailorWorkLineHistoryDto(
     @SerialName("allocation_id") val allocationId: String,
     @SerialName("source_type") val sourceType: String,
     @SerialName("source_id") val sourceId: String,
+    @SerialName("work_category") val workCategory: String = "TAILORING",
     val title: String,
     @SerialName("pool_amount_dzd") val poolAmountDzd: Long,
     @SerialName("payable_amount_dzd") val payableAmountDzd: Long,
@@ -664,7 +804,18 @@ data class AtelierSummaryDto(
     @SerialName("total_monthly_salaries_dzd") val totalMonthlySalariesDzd: Long,
     @SerialName("atelier_net_profit_dzd") val atelierNetProfitDzd: Long,
     @SerialName("named_tailors_payable_dzd") val namedTailorsPayableDzd: Long,
-    @SerialName("total_tailor_advances_dzd") val totalTailorAdvancesDzd: Long
+    @SerialName("total_tailor_advances_dzd") val totalTailorAdvancesDzd: Long,
+    @SerialName("tailoring_allocated_pool_dzd") val tailoringAllocatedPoolDzd: Long = 0,
+    @SerialName("tailoring_atelier_retained_dzd") val tailoringAtelierRetainedDzd: Long = 0,
+    @SerialName("tailoring_allocated_count") val tailoringAllocatedCount: Long = 0,
+    @SerialName("bricole_allocated_pool_dzd") val bricoleAllocatedPoolDzd: Long = 0,
+    @SerialName("bricole_atelier_retained_dzd") val bricoleAtelierRetainedDzd: Long = 0,
+    @SerialName("bricole_allocated_count") val bricoleAllocatedCount: Long = 0,
+    @SerialName("ready_made_allocated_pool_dzd") val readyMadeAllocatedPoolDzd: Long = 0,
+    @SerialName("ready_made_atelier_retained_dzd") val readyMadeAtelierRetainedDzd: Long = 0,
+    @SerialName("ready_made_allocated_count") val readyMadeAllocatedCount: Long = 0,
+    @SerialName("open_ready_made_batches_count") val openReadyMadeBatchesCount: Long = 0,
+    @SerialName("wip_ready_made_fabric_dzd") val wipReadyMadeFabricDzd: Long = 0
 )
 
 @Serializable

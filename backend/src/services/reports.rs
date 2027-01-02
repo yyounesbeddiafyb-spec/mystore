@@ -53,6 +53,7 @@ struct SnapshotSummaryRow {
     fabric_inventory_value_dzd: i64,
     ready_made_inventory_value_dzd: i64,
     wip_fabric_value_dzd: i64,
+    wip_ready_made_fabric_value_dzd: i64,
     deferred_deposits_liability_dzd: i64,
     tailor_payable_liability_dzd: i64,
     balance_sheet_discrepancy_dzd: i64,
@@ -100,7 +101,8 @@ pub async fn build_admin_dashboard_report(
         r#"
         SELECT cashbox_balance_dzd, customer_debts_receivable_dzd,
                fabric_inventory_value_dzd, ready_made_inventory_value_dzd,
-               wip_fabric_value_dzd, deferred_deposits_liability_dzd,
+               wip_fabric_value_dzd, wip_ready_made_fabric_value_dzd,
+               deferred_deposits_liability_dzd,
                tailor_payable_liability_dzd, balance_sheet_discrepancy_dzd
         FROM v_financial_dashboard_summary
         "#,
@@ -229,6 +231,7 @@ pub async fn build_admin_dashboard_report(
         ready_made_in_stock_count,
         ready_made_inventory_value_dzd: snap.ready_made_inventory_value_dzd,
         wip_fabric_value_dzd: snap.wip_fabric_value_dzd,
+        wip_ready_made_fabric_value_dzd: snap.wip_ready_made_fabric_value_dzd,
         open_deposits_liability_dzd: snap.deferred_deposits_liability_dzd,
         open_customer_debts_dzd: snap.customer_debts_receivable_dzd,
         tailor_payable_liability_dzd: snap.tailor_payable_liability_dzd,

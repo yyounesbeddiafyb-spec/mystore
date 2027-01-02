@@ -5,7 +5,10 @@ use uuid::Uuid;
 use crate::domain::{
     measurements::{PositiveCm, StockCentimeters},
     money::{NonNegativeDzd, PositiveDzd},
-    roles::{CancellationFabricAction, OrderItemKind, OrderStatus, ReadyMadeStatus, UserRole},
+    roles::{
+        CancellationFabricAction, OrderItemKind, OrderStatus, ReadyMadeBatchStatus,
+        ReadyMadeStatus, UserRole,
+    },
 };
 
 // ============================================================================
@@ -350,3 +353,79 @@ pub struct OrdersQuery {
 pub struct ReadyMadeQuery {
     pub status: Option<ReadyMadeStatus>,
 }
+
+#[derive(Debug, Default, Deserialize)]
+pub struct ReadyMadeBatchesQuery {
+    pub status: Option<ReadyMadeBatchStatus>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct BatchFabricInput {
+    pub fabric_id: Uuid,
+    pub length_cm: PositiveCm,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct OpenReadyMadeBatchRequest {
+    pub title: String,
+    pub fabrics: Vec<BatchFabricInput>,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct AddBatchFabricRequest {
+    pub fabrics: Vec<BatchFabricInput>,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ReceiveBatchAbayaGroupInput {
+    pub batch_fabric_id: Uuid,
+    pub title: String,
+    pub model_style: Option<String>,
+    pub size_label: Option<String>,
+    pub color: Option<String>,
+    #[serde(default = "default_opening_qty")]
+    pub quantity: i32,
+    pub length_cm_per_piece: PositiveCm,
+    pub tailoring_cost_dzd: NonNegativeDzd,
+    pub suggested_sale_price_dzd: Option<PositiveDzd>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ReceiveReadyMadeBatchRequest {
+    pub items: Vec<ReceiveBatchAbayaGroupInput>,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct BatchFabricReturnInput {
+    pub batch_fabric_id: Uuid,
+    #[serde(default)]
+    pub return_cm: i64,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct CloseBatchAbayaGroupInput {
+    pub batch_fabric_id: Uuid,
+    pub title: String,
+    pub model_style: Option<String>,
+    pub size_label: Option<String>,
+    pub color: Option<String>,
+    #[serde(default = "default_opening_qty")]
+    pub quantity: i32,
+    /// Optional estimated meters per piece used solely as weight when splitting consumed fabric cost.
+    pub length_cm_per_piece: Option<PositiveCm>,
+    pub tailoring_cost_dzd: NonNegativeDzd,
+    pub suggested_sale_price_dzd: Option<PositiveDzd>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct CloseReadyMadeBatchRequest {
+    #[serde(default)]
+    pub returns: Vec<BatchFabricReturnInput>,
+    #[serde(default)]
+    pub final_items: Vec<CloseBatchAbayaGroupInput>,
+    pub notes: Option<String>,
+}
+

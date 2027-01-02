@@ -20,7 +20,7 @@ use uuid::Uuid;
 
 async fn assert_all_7_integrity_zero(pool: &PgPool, label: &str) {
     let checks = fetch_accounting_integrity_checks(pool).await.unwrap();
-    assert_eq!(checks.len(), 9);
+    assert_eq!(checks.len(), 10);
     for c in checks {
         assert_eq!(
             c.discrepancy_dzd, 0,
@@ -489,7 +489,7 @@ async fn debts_cashbox_reversals_admin_mgmt_and_algiers_dashboard(pool: PgPool) 
     .await;
     assert_eq!(st, StatusCode::OK);
     let arr = integrity.as_array().unwrap();
-    assert_eq!(arr.len(), 9);
+    assert_eq!(arr.len(), 10);
     for item in arr {
         assert_eq!(item["ok"], true, "Integrity failed: {item}");
         assert_eq!(item["discrepancy_dzd"], 0);

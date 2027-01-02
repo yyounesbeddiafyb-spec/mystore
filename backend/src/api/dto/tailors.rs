@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use crate::domain::{
     money::{NonNegativeDzd, PositiveDzd},
-    roles::{OrderType, TailorCompType},
+    roles::{OrderItemKind, OrderType, TailorCompType},
 };
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -46,10 +46,18 @@ pub struct AdminTailorSummaryDto {
 pub struct UnallocatedTailorWorkDto {
     pub source_type: String,
     pub source_id: Uuid,
+    /// Isolated Atelier category: `TAILORING` | `BRICOLE` | `READY_MADE`.
+    pub work_category: String,
+    pub item_kind: Option<OrderItemKind>,
     pub title: String,
     pub order_number: Option<i64>,
     pub order_type: Option<OrderType>,
     pub customer_name: Option<String>,
+    pub batch_id: Option<Uuid>,
+    pub batch_number: Option<i64>,
+    pub batch_title: Option<String>,
+    pub model_style: Option<String>,
+    pub size_label: Option<String>,
     pub status_label: String,
     pub pool_amount_dzd: i64,
     pub created_at: DateTime<Utc>,
@@ -70,6 +78,28 @@ pub struct AllocateTailorWorkRequest {
     pub source_id: Uuid,
     pub lines: Vec<AllocateWorkLineInput>,
     pub notes: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct BulkAllocateTargetInput {
+    pub source_type: String,
+    pub source_id: Uuid,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct BulkAllocateTailorWorkRequest {
+    pub items: Vec<BulkAllocateTargetInput>,
+    /// Per-piece allocation lines applied to each selected item in the batch.
+    pub lines: Vec<AllocateWorkLineInput>,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct BulkTailorWorkAllocationDto {
+    pub allocated_count: usize,
+    pub total_pool_dzd: i64,
+    pub total_piece_rate_dzd: i64,
+    pub total_atelier_retained_dzd: i64,
 }
 
 #[derive(Debug, Serialize)]
@@ -130,6 +160,7 @@ pub struct TailorWorkLineHistoryDto {
     pub allocation_id: Uuid,
     pub source_type: String,
     pub source_id: Uuid,
+    pub work_category: String,
     pub title: String,
     pub pool_amount_dzd: i64,
     pub payable_amount_dzd: i64,
@@ -169,4 +200,16 @@ pub struct AtelierSummaryDto {
     pub atelier_net_profit_dzd: i64,
     pub named_tailors_payable_dzd: i64,
     pub total_tailor_advances_dzd: i64,
+    // Category breakdowns (TAILORING vs BRICOLE vs READY_MADE)
+    pub tailoring_allocated_pool_dzd: i64,
+    pub tailoring_atelier_retained_dzd: i64,
+    pub tailoring_allocated_count: i64,
+    pub bricole_allocated_pool_dzd: i64,
+    pub bricole_atelier_retained_dzd: i64,
+    pub bricole_allocated_count: i64,
+    pub ready_made_allocated_pool_dzd: i64,
+    pub ready_made_atelier_retained_dzd: i64,
+    pub ready_made_allocated_count: i64,
+    pub open_ready_made_batches_count: i64,
+    pub wip_ready_made_fabric_dzd: i64,
 }

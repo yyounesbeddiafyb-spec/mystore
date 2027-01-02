@@ -32,14 +32,17 @@ pub struct ReadyMadeRow {
     pub id: Uuid,
     pub sku: Option<String>,
     pub title: String,
+    pub model_style: Option<String>,
     pub size_label: Option<String>,
     pub color: Option<String>,
     pub status: ReadyMadeStatus,
     pub is_opening_stock: bool,
+    pub batch_id: Option<Uuid>,
     pub fabric_id: Option<Uuid>,
     pub fabric_name_snapshot: String,
     pub fabric_length_cm: Option<i32>,
     pub fabric_cost_dzd: i64,
+    pub fabric_cost_adjustment_dzd: i64,
     pub tailoring_cost_dzd: i64,
     pub atelier_retained_dzd: i64,
     pub unit_cost_dzd: i64,
@@ -53,6 +56,7 @@ impl From<ReadyMadeRow> for WorkerReadyMadeDto {
             id: r.id,
             sku: r.sku,
             title: r.title,
+            model_style: r.model_style,
             size_label: r.size_label,
             color: r.color,
             status: r.status,
@@ -75,10 +79,13 @@ impl From<ReadyMadeRow> for AdminReadyMadeDto {
             color: r.color,
             status: r.status,
             is_opening_stock: r.is_opening_stock,
+            batch_id: r.batch_id,
+            model_style: r.model_style,
             fabric_id: r.fabric_id,
             fabric_name: r.fabric_name_snapshot,
             fabric_length_cm: r.fabric_length_cm,
             fabric_cost_dzd: r.fabric_cost_dzd,
+            fabric_cost_adjustment_dzd: r.fabric_cost_adjustment_dzd,
             tailoring_cost_dzd: r.tailoring_cost_dzd,
             atelier_retained_dzd: r.atelier_retained_dzd,
             unit_cost_dzd: r.unit_cost_dzd,
@@ -94,9 +101,9 @@ pub async fn list_ready_made_rows(
 ) -> Result<Vec<ReadyMadeRow>, AppError> {
     let rows = sqlx::query_as(
         r#"
-        SELECT id, sku, title, size_label, color, status, is_opening_stock,
+        SELECT id, sku, title, model_style, size_label, color, status, is_opening_stock, batch_id,
                fabric_id, fabric_name_snapshot, fabric_length_cm,
-               fabric_cost_dzd, tailoring_cost_dzd, atelier_retained_dzd, unit_cost_dzd,
+               fabric_cost_dzd, fabric_cost_adjustment_dzd, tailoring_cost_dzd, atelier_retained_dzd, unit_cost_dzd,
                suggested_sale_price_dzd, created_at
         FROM ready_made_abayas
         WHERE ($1::ready_made_status IS NULL OR status = $1)
@@ -163,9 +170,9 @@ pub async fn produce_ready_made_tx(
             production_journal_entry_id, created_by_user_id
         )
         VALUES ($1, $2, $3, 'IN_STOCK', $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-        RETURNING id, sku, title, size_label, color, status, is_opening_stock,
+        RETURNING id, sku, title, model_style, size_label, color, status, is_opening_stock, batch_id,
                   fabric_id, fabric_name_snapshot, fabric_length_cm,
-                  fabric_cost_dzd, tailoring_cost_dzd, atelier_retained_dzd, unit_cost_dzd,
+                  fabric_cost_dzd, fabric_cost_adjustment_dzd, tailoring_cost_dzd, atelier_retained_dzd, unit_cost_dzd,
                   suggested_sale_price_dzd, created_at
         "#,
     )
@@ -309,9 +316,9 @@ pub async fn sell_ready_made_tx(
     // Global Lock Order Level 3: lock ready_made_abayas FOR UPDATE
     let abaya: ReadyMadeRow = sqlx::query_as(
         r#"
-        SELECT id, sku, title, size_label, color, status, is_opening_stock,
+        SELECT id, sku, title, model_style, size_label, color, status, is_opening_stock, batch_id,
                fabric_id, fabric_name_snapshot, fabric_length_cm,
-               fabric_cost_dzd, tailoring_cost_dzd, atelier_retained_dzd, unit_cost_dzd,
+               fabric_cost_dzd, fabric_cost_adjustment_dzd, tailoring_cost_dzd, atelier_retained_dzd, unit_cost_dzd,
                suggested_sale_price_dzd, created_at
         FROM ready_made_abayas
         WHERE id = $1
@@ -499,9 +506,9 @@ pub async fn return_ready_made_tx(
     // Lock ready_made_abayas (Level 3)
     let abaya: ReadyMadeRow = sqlx::query_as(
         r#"
-        SELECT id, sku, title, size_label, color, status, is_opening_stock,
+        SELECT id, sku, title, model_style, size_label, color, status, is_opening_stock, batch_id,
                fabric_id, fabric_name_snapshot, fabric_length_cm,
-               fabric_cost_dzd, tailoring_cost_dzd, atelier_retained_dzd, unit_cost_dzd,
+               fabric_cost_dzd, fabric_cost_adjustment_dzd, tailoring_cost_dzd, atelier_retained_dzd, unit_cost_dzd,
                suggested_sale_price_dzd, created_at
         FROM ready_made_abayas
         WHERE id = $1
@@ -645,9 +652,9 @@ pub async fn return_ready_made_tx(
                 damaged_reason = $3,
                 damage_journal_entry_id = $4
             WHERE id = $1
-            RETURNING id, sku, title, size_label, color, status, is_opening_stock,
+            RETURNING id, sku, title, model_style, size_label, color, status, is_opening_stock, batch_id,
                       fabric_id, fabric_name_snapshot, fabric_length_cm,
-                      fabric_cost_dzd, tailoring_cost_dzd, atelier_retained_dzd, unit_cost_dzd,
+                      fabric_cost_dzd, fabric_cost_adjustment_dzd, tailoring_cost_dzd, atelier_retained_dzd, unit_cost_dzd,
                       suggested_sale_price_dzd, created_at
             "#,
         )
@@ -664,9 +671,9 @@ pub async fn return_ready_made_tx(
             UPDATE ready_made_abayas
             SET status = 'IN_STOCK'
             WHERE id = $1
-            RETURNING id, sku, title, size_label, color, status, is_opening_stock,
+            RETURNING id, sku, title, model_style, size_label, color, status, is_opening_stock, batch_id,
                       fabric_id, fabric_name_snapshot, fabric_length_cm,
-                      fabric_cost_dzd, tailoring_cost_dzd, atelier_retained_dzd, unit_cost_dzd,
+                      fabric_cost_dzd, fabric_cost_adjustment_dzd, tailoring_cost_dzd, atelier_retained_dzd, unit_cost_dzd,
                       suggested_sale_price_dzd, created_at
             "#,
         )
@@ -730,9 +737,9 @@ pub async fn write_off_ready_made_tx(
 
     let abaya: ReadyMadeRow = sqlx::query_as(
         r#"
-        SELECT id, sku, title, size_label, color, status, is_opening_stock,
+        SELECT id, sku, title, model_style, size_label, color, status, is_opening_stock, batch_id,
                fabric_id, fabric_name_snapshot, fabric_length_cm,
-               fabric_cost_dzd, tailoring_cost_dzd, atelier_retained_dzd, unit_cost_dzd,
+               fabric_cost_dzd, fabric_cost_adjustment_dzd, tailoring_cost_dzd, atelier_retained_dzd, unit_cost_dzd,
                suggested_sale_price_dzd, created_at
         FROM ready_made_abayas
         WHERE id = $1
@@ -773,9 +780,9 @@ pub async fn write_off_ready_made_tx(
             damaged_reason = $3,
             damage_journal_entry_id = $4
         WHERE id = $1
-        RETURNING id, sku, title, size_label, color, status, is_opening_stock,
+        RETURNING id, sku, title, model_style, size_label, color, status, is_opening_stock, batch_id,
                   fabric_id, fabric_name_snapshot, fabric_length_cm,
-                  fabric_cost_dzd, tailoring_cost_dzd, atelier_retained_dzd, unit_cost_dzd,
+                  fabric_cost_dzd, fabric_cost_adjustment_dzd, tailoring_cost_dzd, atelier_retained_dzd, unit_cost_dzd,
                   suggested_sale_price_dzd, created_at
         "#,
     )
@@ -863,9 +870,9 @@ pub async fn create_opening_ready_made_tx(
                 production_journal_entry_id, created_by_user_id
             )
             VALUES ($1, $2, $3, 'IN_STOCK', TRUE, NULL, $4, NULL, 0, $5, $6, 0, 0, $7, $8, $9)
-            RETURNING id, sku, title, size_label, color, status, is_opening_stock,
+            RETURNING id, sku, title, model_style, size_label, color, status, is_opening_stock, batch_id,
                       fabric_id, fabric_name_snapshot, fabric_length_cm,
-                      fabric_cost_dzd, tailoring_cost_dzd, atelier_retained_dzd, unit_cost_dzd,
+                      fabric_cost_dzd, fabric_cost_adjustment_dzd, tailoring_cost_dzd, atelier_retained_dzd, unit_cost_dzd,
                       suggested_sale_price_dzd, created_at
             "#,
         )

@@ -303,6 +303,7 @@ pub struct AdminDashboardReportDto {
     pub ready_made_in_stock_count: i64,
     pub ready_made_inventory_value_dzd: i64,
     pub wip_fabric_value_dzd: i64,
+    pub wip_ready_made_fabric_value_dzd: i64,
     pub open_deposits_liability_dzd: i64,
     pub open_customer_debts_dzd: i64,
     pub tailor_payable_liability_dzd: i64,
