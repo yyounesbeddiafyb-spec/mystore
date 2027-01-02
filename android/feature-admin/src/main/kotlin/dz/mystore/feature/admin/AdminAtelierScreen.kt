@@ -29,7 +29,7 @@ import dz.mystore.core.model.AtelierWorkCategory
 import dz.mystore.core.model.ReadyMadeBatchStatus
 import dz.mystore.core.model.TailorCompType
 import dz.mystore.core.ui.components.DzdAmountField
-import dz.mystore.core.ui.theme.MyStoreColors
+import dz.mystore.core.ui.theme.LocalAdminPalette
 
 private fun formatAtelierStatusAr(statusLabel: String): String = when (statusLabel.uppercase()) {
     "READY", "READY_FOR_PICKUP" -> "جاهز للتسليم"
@@ -51,11 +51,15 @@ private fun formatWorkCategoryAr(cat: String): String = when (cat.uppercase()) {
     else -> cat
 }
 
-private fun workCategoryColor(cat: String): Color = when (cat.uppercase()) {
-    "TAILORING" -> MyStoreColors.AdminSky
-    "BRICOLE" -> MyStoreColors.AdminGold
-    "READY_MADE" -> MyStoreColors.AdminEmerald
-    else -> MyStoreColors.AdminTextPrimary
+@Composable
+private fun workCategoryColor(cat: String): Color {
+    val pal = LocalAdminPalette.current
+    return when (cat.uppercase()) {
+        "TAILORING" -> pal.sky
+        "BRICOLE" -> pal.gold
+        "READY_MADE" -> pal.emerald
+        else -> pal.textPrimary
+    }
 }
 
 private fun workCategoryIcon(cat: String): ImageVector = when (cat.uppercase()) {
@@ -90,6 +94,7 @@ fun AdminAtelierTab(
     onAccrueSalary: (String, String, Long?, String?) -> Unit,
     onSettleTailor: (String, Long, String?) -> Unit
 ) {
+    val pal = LocalAdminPalette.current
     var subTab by remember { mutableIntStateOf(0) }
     var selectedCategory by remember { mutableStateOf("TAILORING") }
     var showCreateTailor by remember { mutableStateOf(false) }
@@ -155,7 +160,7 @@ fun AdminAtelierTab(
                         count = tailoringItems.size,
                         totalDzd = tailoringItems.sumOf { it.poolAmountDzd },
                         icon = Icons.Rounded.ContentCut,
-                        accent = MyStoreColors.AdminSky,
+                        accent = pal.sky,
                         selected = selectedCategory == "TAILORING",
                         onClick = { selectedCategory = "TAILORING"; selectedBulkKeys.clear() },
                         modifier = Modifier.weight(1f)
@@ -165,7 +170,7 @@ fun AdminAtelierTab(
                         count = bricoleItems.size,
                         totalDzd = bricoleItems.sumOf { it.poolAmountDzd },
                         icon = Icons.Rounded.Build,
-                        accent = MyStoreColors.AdminGold,
+                        accent = pal.gold,
                         selected = selectedCategory == "BRICOLE",
                         onClick = { selectedCategory = "BRICOLE"; selectedBulkKeys.clear() },
                         modifier = Modifier.weight(1f)
@@ -175,7 +180,7 @@ fun AdminAtelierTab(
                         count = readyMadeItems.size,
                         totalDzd = readyMadeItems.sumOf { it.poolAmountDzd },
                         icon = Icons.Rounded.Checkroom,
-                        accent = MyStoreColors.AdminEmerald,
+                        accent = pal.emerald,
                         selected = selectedCategory == "READY_MADE",
                         onClick = { selectedCategory = "READY_MADE"; selectedBulkKeys.clear() },
                         modifier = Modifier.weight(1f)
@@ -188,8 +193,8 @@ fun AdminAtelierTab(
                     }
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = MyStoreColors.AdminEmeraldSoft,
-                        border = BorderStroke(1.dp, MyStoreColors.AdminEmerald.copy(alpha = 0.45f)),
+                        color = pal.emeraldSoft,
+                        border = BorderStroke(1.dp, pal.emerald.copy(alpha = 0.45f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -200,8 +205,8 @@ fun AdminAtelierTab(
                             AdminPrimaryButton(
                                 text = "توزيع جماعي (${chosenItems.size})",
                                 icon = Icons.Rounded.DynamicFeed,
-                                containerColor = MyStoreColors.AdminEmerald,
-                                contentColor = Color(0xFF041D15),
+                                containerColor = pal.emerald,
+                                contentColor = pal.onEmerald,
                                 onClick = { bulkAllocateTargets = chosenItems },
                                 modifier = Modifier.weight(1f)
                             )
@@ -242,14 +247,14 @@ fun AdminAtelierTab(
                                     title = headerTitle,
                                     subtitle = "${groupItems.size} قطعة • ${AlgerianMoneyFormatter.formatDzd(groupTotal)}",
                                     icon = if (groupKey == "SINGLE") Icons.Rounded.Checkroom else Icons.Rounded.Inventory2,
-                                    accent = MyStoreColors.AdminEmerald,
+                                    accent = pal.emerald,
                                     modifier = Modifier.padding(top = 6.dp),
                                     trailing = if (groupItems.size > 1) {
                                         {
                                             AdminSecondaryButton(
                                                 text = "توزيع الدفعة",
                                                 icon = Icons.Rounded.DynamicFeed,
-                                                accent = MyStoreColors.AdminEmerald,
+                                                accent = pal.emerald,
                                                 onClick = { bulkAllocateTargets = groupItems }
                                             )
                                         }
@@ -326,22 +331,22 @@ fun AdminAtelierTab(
                             val (balanceText, balanceColor, balIcon) = when {
                                 t.netBalanceDzd > 0 -> Triple(
                                     "له ${AlgerianMoneyFormatter.formatDzd(t.netBalanceDzd)}",
-                                    MyStoreColors.AdminEmerald,
+                                    pal.emerald,
                                     Icons.AutoMirrored.Rounded.TrendingUp
                                 )
                                 t.netBalanceDzd < 0 -> Triple(
                                     "متسلف ${AlgerianMoneyFormatter.formatDzd(-t.netBalanceDzd)}",
-                                    MyStoreColors.AdminGold,
+                                    pal.gold,
                                     Icons.Rounded.MoneyOff
                                 )
                                 else -> Triple(
                                     "خالص (0 دج)",
-                                    MyStoreColors.AdminTextSecondary,
+                                    pal.textSecondary,
                                     Icons.Rounded.CheckCircle
                                 )
                             }
                             val isMonthly = t.compensationType == TailorCompType.MONTHLY_SALARY
-                            val roleColor = if (isMonthly) MyStoreColors.AdminViolet else MyStoreColors.AdminSky
+                            val roleColor = if (isMonthly) pal.violet else pal.sky
 
                             AdminLuxuryCard(
                                 accentColor = roleColor,
@@ -356,7 +361,7 @@ fun AdminAtelierTab(
                                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text(
                                             t.fullName,
-                                            color = MyStoreColors.AdminTextPrimary,
+                                            color = pal.textPrimary,
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.ExtraBold
                                         )
@@ -367,7 +372,7 @@ fun AdminAtelierTab(
                                             )
                                             Text(
                                                 "${t.piecesWorkedCount} قطعة",
-                                                color = MyStoreColors.AdminTextSecondary,
+                                                color = pal.textSecondary,
                                                 style = MaterialTheme.typography.labelSmall
                                             )
                                         }
@@ -376,7 +381,7 @@ fun AdminAtelierTab(
                                         AdminStatusPill(label = balanceText, color = balanceColor, icon = balIcon)
                                         Text(
                                             "الكشف والمحاسبة",
-                                            color = MyStoreColors.AdminTextMuted,
+                                            color = pal.textMuted,
                                             style = MaterialTheme.typography.labelSmall
                                         )
                                     }
@@ -397,7 +402,7 @@ fun AdminAtelierTab(
                     )
                 } else {
                     val scrollState = rememberScrollState()
-                    val profitColor = if (sum.atelierNetProfitDzd >= 0) MyStoreColors.AdminEmerald else MyStoreColors.AdminRose
+                    val profitColor = if (sum.atelierNetProfitDzd >= 0) pal.emerald else pal.rose
                     val maxRetained = maxOf(
                         sum.tailoringAtelierRetainedDzd,
                         sum.bricoleAtelierRetainedDzd,
@@ -417,7 +422,7 @@ fun AdminAtelierTab(
                                 color = profitColor,
                                 icon = if (sum.atelierNetProfitDzd >= 0) Icons.AutoMirrored.Rounded.TrendingUp else Icons.AutoMirrored.Rounded.TrendingDown
                             )
-                            Text("صافي فائدة ورشة الخياطة (كاس لاتولي)", color = MyStoreColors.AdminTextSecondary, style = MaterialTheme.typography.bodySmall)
+                            Text("صافي فائدة ورشة الخياطة (كاس لاتولي)", color = pal.textSecondary, style = MaterialTheme.typography.bodySmall)
                             Text(
                                 AlgerianMoneyFormatter.formatDzd(sum.atelierNetProfitDzd),
                                 style = MaterialTheme.typography.headlineLarge,
@@ -426,18 +431,18 @@ fun AdminAtelierTab(
                             )
                             Text(
                                 "فائض الورشة (${AlgerianMoneyFormatter.formatDzd(sum.totalAtelierRetainedDzd)}) − رواتب الشهريين (${AlgerianMoneyFormatter.formatDzd(sum.totalMonthlySalariesDzd)})",
-                                color = MyStoreColors.AdminTextSecondary,
+                                color = pal.textSecondary,
                                 style = MaterialTheme.typography.labelSmall
                             )
                         }
 
                         // Breakdown by activity with proportional bars
-                        AdminLuxuryCard(accentColor = MyStoreColors.AdminSky) {
+                        AdminLuxuryCard(accentColor = pal.sky) {
                             AdminSectionHeader(
                                 title = "فائض الورشة حسب النشاط",
                                 subtitle = "مفصول بين التفصيل والبريكول والجاهز",
                                 icon = Icons.Rounded.DonutLarge,
-                                accent = MyStoreColors.AdminSky
+                                accent = pal.sky
                             )
                             AtelierActivityRow(
                                 label = "تفصيل العبايات (${sum.tailoringAllocatedCount})",
@@ -445,25 +450,25 @@ fun AdminAtelierTab(
                                 retainedDzd = sum.tailoringAtelierRetainedDzd,
                                 ratio = (sum.tailoringAtelierRetainedDzd.toFloat() / maxRetained.toFloat()).coerceIn(0f, 1f),
                                 icon = Icons.Rounded.ContentCut,
-                                accent = MyStoreColors.AdminSky
+                                accent = pal.sky
                             )
-                            HorizontalDivider(color = MyStoreColors.AdminHairline)
+                            HorizontalDivider(color = pal.hairline)
                             AtelierActivityRow(
                                 label = "البريكول والتعديلات (${sum.bricoleAllocatedCount})",
                                 poolDzd = sum.bricoleAllocatedPoolDzd,
                                 retainedDzd = sum.bricoleAtelierRetainedDzd,
                                 ratio = (sum.bricoleAtelierRetainedDzd.toFloat() / maxRetained.toFloat()).coerceIn(0f, 1f),
                                 icon = Icons.Rounded.Build,
-                                accent = MyStoreColors.AdminGold
+                                accent = pal.gold
                             )
-                            HorizontalDivider(color = MyStoreColors.AdminHairline)
+                            HorizontalDivider(color = pal.hairline)
                             AtelierActivityRow(
                                 label = "إنتاج الجاهز (${sum.readyMadeAllocatedCount})",
                                 poolDzd = sum.readyMadeAllocatedPoolDzd,
                                 retainedDzd = sum.readyMadeAtelierRetainedDzd,
                                 ratio = (sum.readyMadeAtelierRetainedDzd.toFloat() / maxRetained.toFloat()).coerceIn(0f, 1f),
                                 icon = Icons.Rounded.Checkroom,
-                                accent = MyStoreColors.AdminEmerald
+                                accent = pal.emerald
                             )
                         }
 
@@ -471,17 +476,17 @@ fun AdminAtelierTab(
                             AdminSectionHeader(
                                 title = "التفاصيل المحاسبية للورشة",
                                 icon = Icons.AutoMirrored.Rounded.ReceiptLong,
-                                accent = MyStoreColors.AdminGold
+                                accent = pal.gold
                             )
-                            AtelierMetricRow("إجمالي الخياطة الموزّعة", sum.totalAllocatedPoolDzd, MyStoreColors.AdminTextPrimary)
-                            AtelierMetricRow("حصة خياطي القطعة", sum.totalPieceRateAllocatedDzd, MyStoreColors.AdminSky)
-                            AtelierMetricRow("فائض كاس لاتولي المتجمع", sum.totalAtelierRetainedDzd, MyStoreColors.AdminEmerald)
-                            HorizontalDivider(color = MyStoreColors.AdminHairline)
-                            AtelierMetricRow("رواتب الخياطين الشهريين", sum.totalMonthlySalariesDzd, MyStoreColors.AdminRose)
-                            AtelierMetricRow("أعمال بانتظار التوزيع (${sum.unallocatedItemsCount})", sum.unallocatedPoolDzd, MyStoreColors.AdminGold)
-                            AtelierMetricRow("دفعات جاهز مفتوحة (${sum.openReadyMadeBatchesCount})", sum.wipReadyMadeFabricDzd, MyStoreColors.AdminViolet)
-                            AtelierMetricRow("مستحقات الخياطين الحالية", sum.namedTailorsPayableDzd, MyStoreColors.AdminSky)
-                            AtelierMetricRow("سلف مفتوحة عند الخياطين", sum.totalTailorAdvancesDzd, MyStoreColors.AdminGold)
+                            AtelierMetricRow("إجمالي الخياطة الموزّعة", sum.totalAllocatedPoolDzd, pal.textPrimary)
+                            AtelierMetricRow("حصة خياطي القطعة", sum.totalPieceRateAllocatedDzd, pal.sky)
+                            AtelierMetricRow("فائض كاس لاتولي المتجمع", sum.totalAtelierRetainedDzd, pal.emerald)
+                            HorizontalDivider(color = pal.hairline)
+                            AtelierMetricRow("رواتب الخياطين الشهريين", sum.totalMonthlySalariesDzd, pal.rose)
+                            AtelierMetricRow("أعمال بانتظار التوزيع (${sum.unallocatedItemsCount})", sum.unallocatedPoolDzd, pal.gold)
+                            AtelierMetricRow("دفعات جاهز مفتوحة (${sum.openReadyMadeBatchesCount})", sum.wipReadyMadeFabricDzd, pal.violet)
+                            AtelierMetricRow("مستحقات الخياطين الحالية", sum.namedTailorsPayableDzd, pal.sky)
+                            AtelierMetricRow("سلف مفتوحة عند الخياطين", sum.totalTailorAdvancesDzd, pal.gold)
                         }
                         Spacer(Modifier.height(12.dp))
                     }
@@ -525,7 +530,7 @@ fun AdminAtelierTab(
                     selected = compType == TailorCompType.PIECE_RATE,
                     onClick = { compType = TailorCompType.PIECE_RATE },
                     icon = Icons.Rounded.ContentCut,
-                    accent = MyStoreColors.AdminSky,
+                    accent = pal.sky,
                     modifier = Modifier.weight(1f)
                 )
                 AdminPillButton(
@@ -533,7 +538,7 @@ fun AdminAtelierTab(
                     selected = compType == TailorCompType.MONTHLY_SALARY,
                     onClick = { compType = TailorCompType.MONTHLY_SALARY },
                     icon = Icons.AutoMirrored.Rounded.EventNote,
-                    accent = MyStoreColors.AdminViolet,
+                    accent = pal.violet,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -598,12 +603,13 @@ private fun CategoryTabCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val pal = LocalAdminPalette.current
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = if (selected) accent.copy(alpha = 0.16f) else MyStoreColors.AdminSurface,
+        color = if (selected) accent.copy(alpha = 0.16f) else pal.surface,
         border = BorderStroke(
             if (selected) 1.5.dp else 1.dp,
-            if (selected) accent.copy(alpha = 0.72f) else MyStoreColors.AdminHairline
+            if (selected) accent.copy(alpha = 0.72f) else pal.hairline
         ),
         modifier = modifier
             .clip(RoundedCornerShape(18.dp))
@@ -621,21 +627,21 @@ private fun CategoryTabCard(
                 AdminIconBadge(icon = icon, tint = accent, size = 28.dp, iconSize = 15.dp)
                 Text(
                     "$count",
-                    color = if (selected) accent else MyStoreColors.AdminTextPrimary,
+                    color = if (selected) accent else pal.textPrimary,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Black
                 )
             }
             Text(
                 title,
-                color = if (selected) accent else MyStoreColors.AdminTextPrimary,
+                color = if (selected) accent else pal.textPrimary,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.ExtraBold,
                 maxLines = 1
             )
             Text(
                 AlgerianMoneyFormatter.formatDzd(totalDzd),
-                color = MyStoreColors.AdminTextSecondary,
+                color = pal.textSecondary,
                 style = MaterialTheme.typography.labelSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -651,9 +657,10 @@ private fun UnallocatedWorkCard(
     onToggleCheck: () -> Unit,
     onClick: () -> Unit
 ) {
+    val pal = LocalAdminPalette.current
     val accent = workCategoryColor(item.workCategory)
     AdminLuxuryCard(
-        accentColor = if (checked) MyStoreColors.AdminEmerald else accent,
+        accentColor = if (checked) pal.emerald else accent,
         onClick = onClick,
         contentPadding = PaddingValues(12.dp)
     ) {
@@ -668,7 +675,7 @@ private fun UnallocatedWorkCard(
                 val prefix = item.orderNumber?.let { "طلب #$it — " } ?: "جاهز — "
                 Text(
                     "$prefix${item.title}",
-                    color = MyStoreColors.AdminTextPrimary,
+                    color = pal.textPrimary,
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
@@ -682,7 +689,7 @@ private fun UnallocatedWorkCard(
                 }
                 Text(
                     meta.joinToString(" • "),
-                    color = MyStoreColors.AdminTextSecondary,
+                    color = pal.textSecondary,
                     style = MaterialTheme.typography.labelSmall,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -691,7 +698,7 @@ private fun UnallocatedWorkCard(
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     AlgerianMoneyFormatter.formatDzd(item.poolAmountDzd),
-                    color = MyStoreColors.AdminGold,
+                    color = pal.gold,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Black
                 )
@@ -710,6 +717,7 @@ private fun AtelierActivityRow(
     icon: ImageVector,
     accent: Color
 ) {
+    val pal = LocalAdminPalette.current
     Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 2.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -718,10 +726,10 @@ private fun AtelierActivityRow(
         ) {
             AdminIconBadge(icon = icon, tint = accent, size = 34.dp, iconSize = 18.dp)
             Column(modifier = Modifier.weight(1f)) {
-                Text(label, color = MyStoreColors.AdminTextPrimary, fontWeight = FontWeight.Bold)
+                Text(label, color = pal.textPrimary, fontWeight = FontWeight.Bold)
                 Text(
                     "الموزّع: ${AlgerianMoneyFormatter.formatDzd(poolDzd)}",
-                    color = MyStoreColors.AdminTextSecondary,
+                    color = pal.textSecondary,
                     style = MaterialTheme.typography.labelSmall
                 )
             }
@@ -737,7 +745,7 @@ private fun AtelierActivityRow(
                 .fillMaxWidth()
                 .height(6.dp)
                 .clip(RoundedCornerShape(50))
-                .background(MyStoreColors.AdminSurfaceSubtle)
+                .background(pal.surfaceSubtle)
         ) {
             Box(
                 modifier = Modifier
@@ -752,12 +760,13 @@ private fun AtelierActivityRow(
 
 @Composable
 private fun AtelierMetricRow(label: String, amountDzd: Long, color: Color) {
+    val pal = LocalAdminPalette.current
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, color = MyStoreColors.AdminTextSecondary, style = MaterialTheme.typography.bodySmall)
+        Text(label, color = pal.textSecondary, style = MaterialTheme.typography.bodySmall)
         Text(AlgerianMoneyFormatter.formatDzd(amountDzd), color = color, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
     }
 }
@@ -770,6 +779,7 @@ private fun AllocateWorkDialog(
     onDismiss: () -> Unit,
     onConfirm: (AllocateTailorWorkRequest) -> Unit
 ) {
+    val pal = LocalAdminPalette.current
     val selectedIds = remember { mutableStateListOf<String>() }
     val amountInputs = remember { mutableStateMapOf<String, String>() }
     var notes by remember { mutableStateOf("") }
@@ -821,9 +831,9 @@ private fun AllocateWorkDialog(
         }
     ) {
         if (tailors.isEmpty()) {
-            Text("أضف خياطاً واحداً على الأقل من تبويب «الخياطون» أولاً.", color = MyStoreColors.AdminTextSecondary)
+            Text("أضف خياطاً واحداً على الأقل من تبويب «الخياطون» أولاً.", color = pal.textSecondary)
         } else {
-            Text("اختر من خدم القطعة (واحد أو أكثر):", color = MyStoreColors.AdminTextPrimary, fontWeight = FontWeight.SemiBold)
+            Text("اختر من خدم القطعة (واحد أو أكثر):", color = pal.textPrimary, fontWeight = FontWeight.SemiBold)
             TailorSplitSelector(
                 tailors = tailors,
                 poolPerItemDzd = work.poolAmountDzd,
@@ -833,24 +843,24 @@ private fun AllocateWorkDialog(
             )
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = if (atelierRetained >= 0) MyStoreColors.AdminEmeraldSoft else MyStoreColors.AdminRoseSoft,
+                color = if (atelierRetained >= 0) pal.emeraldSoft else pal.roseSoft,
                 border = BorderStroke(
                     1.dp,
-                    if (atelierRetained >= 0) MyStoreColors.AdminEmerald.copy(alpha = 0.45f) else MyStoreColors.AdminRose.copy(alpha = 0.45f)
+                    if (atelierRetained >= 0) pal.emerald.copy(alpha = 0.45f) else pal.rose.copy(alpha = 0.45f)
                 ),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         "للخياطين بالقطعة: ${AlgerianMoneyFormatter.formatDzd(pieceTotal)}",
-                        color = MyStoreColors.AdminTextPrimary,
+                        color = pal.textPrimary,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
                         if (atelierRetained >= 0) "الباقي لكاس لاتولي: ${AlgerianMoneyFormatter.formatDzd(atelierRetained)}"
                         else "خطأ: المجموع يتجاوز حق الخياطة!",
                         fontWeight = FontWeight.ExtraBold,
-                        color = if (atelierRetained >= 0) MyStoreColors.AdminEmerald else MyStoreColors.AdminRose
+                        color = if (atelierRetained >= 0) pal.emerald else pal.rose
                     )
                 }
             }
@@ -873,6 +883,7 @@ private fun BulkAllocateWorkDialog(
     onDismiss: () -> Unit,
     onConfirm: (BulkAllocateTailorWorkRequest) -> Unit
 ) {
+    val pal = LocalAdminPalette.current
     val selectedIds = remember { mutableStateListOf<String>() }
     val amountInputs = remember { mutableStateMapOf<String, String>() }
     var notes by remember { mutableStateOf("") }
@@ -897,9 +908,9 @@ private fun BulkAllocateWorkDialog(
         title = "توزيع جماعي (${items.size} قطعة)",
         subtitle = "أقل مبلغ للقطعة: ${AlgerianMoneyFormatter.formatDzd(minPool)} • المجموع: ${AlgerianMoneyFormatter.formatDzd(totalPool)}",
         icon = Icons.Rounded.DynamicFeed,
-        iconTint = MyStoreColors.AdminEmerald,
-        confirmColor = MyStoreColors.AdminEmerald,
-        confirmTextColor = Color(0xFF041D15),
+        iconTint = pal.emerald,
+        confirmColor = pal.emerald,
+        confirmTextColor = pal.onEmerald,
         confirmText = "تأكيد التوزيع الجماعي",
         confirmEnabled = !isSubmitting && allSelectedValid,
         onDismiss = onDismiss,
@@ -929,11 +940,11 @@ private fun BulkAllocateWorkDialog(
         }
     ) {
         if (tailors.isEmpty()) {
-            Text("أضف خياطاً واحداً على الأقل من تبويب «الخياطون» أولاً.", color = MyStoreColors.AdminTextSecondary)
+            Text("أضف خياطاً واحداً على الأقل من تبويب «الخياطون» أولاً.", color = pal.textSecondary)
         } else {
             Text(
                 "تُطبَّق نفس الحصة للقطعة الواحدة على جميع القطع المختارة دفعة واحدة:",
-                color = MyStoreColors.AdminTextSecondary,
+                color = pal.textSecondary,
                 style = MaterialTheme.typography.bodySmall
             )
             TailorSplitSelector(
@@ -945,17 +956,17 @@ private fun BulkAllocateWorkDialog(
             )
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = if (pieceTotalPerItem <= minPool) MyStoreColors.AdminEmeraldSoft else MyStoreColors.AdminRoseSoft,
+                color = if (pieceTotalPerItem <= minPool) pal.emeraldSoft else pal.roseSoft,
                 border = BorderStroke(
                     1.dp,
-                    if (pieceTotalPerItem <= minPool) MyStoreColors.AdminEmerald.copy(alpha = 0.45f) else MyStoreColors.AdminRose.copy(alpha = 0.45f)
+                    if (pieceTotalPerItem <= minPool) pal.emerald.copy(alpha = 0.45f) else pal.rose.copy(alpha = 0.45f)
                 ),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         "إجمالي للخياطين (${items.size}×${AlgerianMoneyFormatter.formatDzd(pieceTotalPerItem)}): ${AlgerianMoneyFormatter.formatDzd(pieceTotalAll)}",
-                        color = MyStoreColors.AdminTextPrimary,
+                        color = pal.textPrimary,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
@@ -964,7 +975,7 @@ private fun BulkAllocateWorkDialog(
                         else
                             "خطأ: حصة القطعة تتجاوز أقل مبلغ (${AlgerianMoneyFormatter.formatDzd(minPool)})!",
                         fontWeight = FontWeight.ExtraBold,
-                        color = if (pieceTotalPerItem <= minPool) MyStoreColors.AdminEmerald else MyStoreColors.AdminRose
+                        color = if (pieceTotalPerItem <= minPool) pal.emerald else pal.rose
                     )
                 }
             }
@@ -987,14 +998,15 @@ private fun TailorSplitSelector(
     amountInputs: MutableMap<String, String>,
     amountLabelPrefix: String
 ) {
+    val pal = LocalAdminPalette.current
     tailors.forEach { t ->
         val isSelected = selectedIds.contains(t.tailorId)
         val isMonthly = t.compensationType == TailorCompType.MONTHLY_SALARY
-        val accent = if (isMonthly) MyStoreColors.AdminViolet else MyStoreColors.AdminSky
+        val accent = if (isMonthly) pal.violet else pal.sky
         Surface(
             shape = RoundedCornerShape(16.dp),
-            color = if (isSelected) accent.copy(alpha = 0.12f) else MyStoreColors.AdminSurface,
-            border = BorderStroke(1.dp, if (isSelected) accent.copy(alpha = 0.55f) else MyStoreColors.AdminHairline),
+            color = if (isSelected) accent.copy(alpha = 0.12f) else pal.surface,
+            border = BorderStroke(1.dp, if (isSelected) accent.copy(alpha = 0.55f) else pal.hairline),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1029,7 +1041,7 @@ private fun TailorSplitSelector(
                     )
                     AdminAvatarBadge(name = t.fullName, accent = accent, size = 34.dp)
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(t.fullName, color = MyStoreColors.AdminTextPrimary, fontWeight = FontWeight.Bold)
+                        Text(t.fullName, color = pal.textPrimary, fontWeight = FontWeight.Bold)
                         Text(t.compensationType.labelAr, color = accent, style = MaterialTheme.typography.labelSmall)
                     }
                 }
@@ -1040,19 +1052,19 @@ private fun TailorSplitSelector(
                             label = "⅓ الثلث",
                             selected = amountInputs[t.tailorId] == (poolPerItemDzd / 3L).coerceAtLeast(1L).toString(),
                             onClick = { amountInputs[t.tailorId] = (poolPerItemDzd / 3L).coerceAtLeast(1L).toString() },
-                            accent = MyStoreColors.AdminSky
+                            accent = pal.sky
                         )
                         AdminPillButton(
                             label = "½ النصف",
                             selected = amountInputs[t.tailorId] == (poolPerItemDzd / 2L).coerceAtLeast(1L).toString(),
                             onClick = { amountInputs[t.tailorId] = (poolPerItemDzd / 2L).coerceAtLeast(1L).toString() },
-                            accent = MyStoreColors.AdminSky
+                            accent = pal.sky
                         )
                         AdminPillButton(
                             label = "كامل",
                             selected = amountInputs[t.tailorId] == poolPerItemDzd.toString(),
                             onClick = { amountInputs[t.tailorId] = poolPerItemDzd.toString() },
-                            accent = MyStoreColors.AdminGold
+                            accent = pal.gold
                         )
                     }
                     DzdAmountField(
@@ -1064,7 +1076,7 @@ private fun TailorSplitSelector(
                     Text(
                         "خياط شهري — يُسجل كإنجاز في ملفه (0 دج زيادة على رصيده والباقي لكاس لاتولي)",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MyStoreColors.AdminViolet
+                        color = pal.violet
                     )
                 }
             }
@@ -1081,6 +1093,7 @@ private fun TailorStatementDialog(
     onAccrueSalary: (String, Long?, String?) -> Unit,
     onSettle: (Long, String?) -> Unit
 ) {
+    val pal = LocalAdminPalette.current
     val t = statement.tailor
     var activeAction by remember { mutableStateOf<String?>(null) }
     var amountStr by remember { mutableStateOf("") }
@@ -1101,7 +1114,7 @@ private fun TailorStatementDialog(
         title = t.fullName,
         subtitle = "${t.compensationType.labelAr} • $balLabel",
         icon = Icons.Rounded.AccountCircle,
-        iconTint = if (t.netBalanceDzd >= 0) MyStoreColors.AdminEmerald else MyStoreColors.AdminGold,
+        iconTint = if (t.netBalanceDzd >= 0) pal.emerald else pal.gold,
         confirmText = "إغلاق",
         onConfirm = onDismiss,
         dismissText = "إغلاق",
@@ -1112,7 +1125,7 @@ private fun TailorStatementDialog(
             AdminSecondaryButton(
                 text = "سلفة",
                 icon = Icons.Rounded.MoneyOff,
-                accent = MyStoreColors.AdminGold,
+                accent = pal.gold,
                 onClick = { activeAction = "advance"; amountStr = ""; noteStr = "" },
                 modifier = Modifier.weight(1f)
             )
@@ -1120,8 +1133,8 @@ private fun TailorStatementDialog(
                 text = "خلاص",
                 icon = Icons.Rounded.Payments,
                 enabled = t.currentPayableDzd > 0,
-                containerColor = MyStoreColors.AdminEmerald,
-                contentColor = Color(0xFF041D15),
+                containerColor = pal.emerald,
+                contentColor = pal.onEmerald,
                 onClick = {
                     activeAction = "settle"
                     amountStr = t.currentPayableDzd.toString()
@@ -1134,7 +1147,7 @@ private fun TailorStatementDialog(
             AdminSecondaryButton(
                 text = "اعتماد راتب الشهر (يخصم السلفيات تلقائياً)",
                 icon = Icons.AutoMirrored.Rounded.EventNote,
-                accent = MyStoreColors.AdminViolet,
+                accent = pal.violet,
                 onClick = {
                     activeAction = "salary"
                     amountStr = (t.monthlySalaryDzd ?: 0L).toString()
@@ -1147,14 +1160,14 @@ private fun TailorStatementDialog(
         if (activeAction != null) {
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = MyStoreColors.AdminSurface,
-                border = BorderStroke(1.dp, MyStoreColors.AdminHairline),
+                color = pal.surface,
+                border = BorderStroke(1.dp, pal.hairline),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     when (activeAction) {
                         "advance" -> {
-                            Text("تسجيل سلفة من الصندوق", color = MyStoreColors.AdminGold, fontWeight = FontWeight.Bold)
+                            Text("تسجيل سلفة من الصندوق", color = pal.gold, fontWeight = FontWeight.Bold)
                             DzdAmountField(value = amountStr, onValueChange = { amountStr = it }, label = "مبلغ السلفة (دج)")
                             OutlinedTextField(value = noteStr, onValueChange = { noteStr = it }, label = { Text("ملاحظة") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
                             AdminPrimaryButton(
@@ -1169,14 +1182,14 @@ private fun TailorStatementDialog(
                             )
                         }
                         "settle" -> {
-                            Text("محاسبة / صرف الباقي من الصندوق", color = MyStoreColors.AdminEmerald, fontWeight = FontWeight.Bold)
+                            Text("محاسبة / صرف الباقي من الصندوق", color = pal.emerald, fontWeight = FontWeight.Bold)
                             DzdAmountField(value = amountStr, onValueChange = { amountStr = it }, label = "المبلغ المصروف (دج)")
                             OutlinedTextField(value = noteStr, onValueChange = { noteStr = it }, label = { Text("ملاحظة") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
                             AdminPrimaryButton(
                                 text = "تأكيد الخلاص",
                                 icon = Icons.Rounded.Check,
-                                containerColor = MyStoreColors.AdminEmerald,
-                                contentColor = Color(0xFF041D15),
+                                containerColor = pal.emerald,
+                                contentColor = pal.onEmerald,
                                 enabled = !isSubmitting && (amountStr.toLongOrNull() ?: 0L) in 1L..t.currentPayableDzd,
                                 onClick = {
                                     onSettle(amountStr.toLong(), noteStr.trim().ifBlank { null })
@@ -1186,15 +1199,15 @@ private fun TailorStatementDialog(
                             )
                         }
                         "salary" -> {
-                            Text("اعتماد راتب شهري", color = MyStoreColors.AdminViolet, fontWeight = FontWeight.Bold)
+                            Text("اعتماد راتب شهري", color = pal.violet, fontWeight = FontWeight.Bold)
                             OutlinedTextField(value = monthStr, onValueChange = { monthStr = it }, label = { Text("الشهر (YYYY-MM)") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
                             DzdAmountField(value = amountStr, onValueChange = { amountStr = it }, label = "الراتب الإجمالي (دج)")
                             OutlinedTextField(value = noteStr, onValueChange = { noteStr = it }, label = { Text("ملاحظة") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
                             AdminPrimaryButton(
                                 text = "اعتماد الراتب",
                                 icon = Icons.Rounded.Check,
-                                containerColor = MyStoreColors.AdminViolet,
-                                contentColor = Color(0xFF150E2C),
+                                containerColor = pal.violet,
+                                contentColor = pal.onViolet,
                                 enabled = !isSubmitting && monthStr.trim().length == 7 && (amountStr.toLongOrNull() ?: 0L) > 0L,
                                 onClick = {
                                     onAccrueSalary(monthStr.trim(), amountStr.toLongOrNull(), noteStr.trim().ifBlank { null })
@@ -1208,18 +1221,18 @@ private fun TailorStatementDialog(
             }
         }
 
-        HorizontalDivider(color = MyStoreColors.AdminHairline)
-        Text("الأعمال المنجزة (${statement.workLines.size})", color = MyStoreColors.AdminTextPrimary, fontWeight = FontWeight.Bold)
+        HorizontalDivider(color = pal.hairline)
+        Text("الأعمال المنجزة (${statement.workLines.size})", color = pal.textPrimary, fontWeight = FontWeight.Bold)
         Row(
             modifier = Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            AdminStatusPill("تفصيل: $tailoringCount", MyStoreColors.AdminSky, icon = Icons.Rounded.ContentCut)
-            AdminStatusPill("بريكول: $bricoleCount", MyStoreColors.AdminGold, icon = Icons.Rounded.Build)
-            AdminStatusPill("جاهز: $readyMadeCount", MyStoreColors.AdminEmerald, icon = Icons.Rounded.Checkroom)
+            AdminStatusPill("تفصيل: $tailoringCount", pal.sky, icon = Icons.Rounded.ContentCut)
+            AdminStatusPill("بريكول: $bricoleCount", pal.gold, icon = Icons.Rounded.Build)
+            AdminStatusPill("جاهز: $readyMadeCount", pal.emerald, icon = Icons.Rounded.Checkroom)
         }
         if (statement.workLines.isEmpty()) {
-            Text("لا توجد أعمال موزّعة بعد.", color = MyStoreColors.AdminTextSecondary, style = MaterialTheme.typography.bodySmall)
+            Text("لا توجد أعمال موزّعة بعد.", color = pal.textSecondary, style = MaterialTheme.typography.bodySmall)
         } else {
             statement.workLines.take(20).forEach { w ->
                 val catColor = workCategoryColor(w.workCategory)
@@ -1230,12 +1243,12 @@ private fun TailorStatementDialog(
                 ) {
                     AdminIconBadge(icon = workCategoryIcon(w.workCategory), tint = catColor, size = 30.dp, iconSize = 15.dp)
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(w.title, color = MyStoreColors.AdminTextPrimary, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                        Text(w.title, color = pal.textPrimary, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
                         Text(formatWorkCategoryAr(w.workCategory), color = catColor, style = MaterialTheme.typography.labelSmall)
                     }
                     Text(
                         if (w.payableAmountDzd > 0) "+${AlgerianMoneyFormatter.formatDzd(w.payableAmountDzd)}" else "شهري",
-                        color = if (w.payableAmountDzd > 0) MyStoreColors.AdminEmerald else MyStoreColors.AdminViolet,
+                        color = if (w.payableAmountDzd > 0) pal.emerald else pal.violet,
                         fontWeight = FontWeight.Bold,
                         style = MaterialTheme.typography.bodySmall
                     )
@@ -1243,21 +1256,21 @@ private fun TailorStatementDialog(
             }
         }
 
-        HorizontalDivider(color = MyStoreColors.AdminHairline)
-        Text("السلفيات والدفعات (${statement.payoutsAndAdvances.size})", color = MyStoreColors.AdminTextPrimary, fontWeight = FontWeight.Bold)
+        HorizontalDivider(color = pal.hairline)
+        Text("السلفيات والدفعات (${statement.payoutsAndAdvances.size})", color = pal.textPrimary, fontWeight = FontWeight.Bold)
         if (statement.payoutsAndAdvances.isEmpty()) {
-            Text("لا توجد سلفيات أو دفعات بعد.", color = MyStoreColors.AdminTextSecondary, style = MaterialTheme.typography.bodySmall)
+            Text("لا توجد سلفيات أو دفعات بعد.", color = pal.textSecondary, style = MaterialTheme.typography.bodySmall)
         } else {
             statement.payoutsAndAdvances.take(15).forEach { p ->
                 val isAdv = p.payoutKind == "ADVANCE"
                 val kindAr = if (isAdv) "سلفة" else "خلاص"
-                val col = if (isAdv) MyStoreColors.AdminGold else MyStoreColors.AdminEmerald
+                val col = if (isAdv) pal.gold else pal.emerald
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("$kindAr (${p.paidByName})", color = MyStoreColors.AdminTextSecondary, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    Text("$kindAr (${p.paidByName})", color = pal.textSecondary, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                     Text("-${AlgerianMoneyFormatter.formatDzd(p.amountDzd)}", color = col, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
                 }
             }

@@ -37,6 +37,7 @@ import dz.mystore.core.data.remote.MyStoreClient
 import dz.mystore.core.data.remote.NetworkConnectivityObserver
 import dz.mystore.core.data.security.SecureSessionStore
 import dz.mystore.core.data.security.UserSession
+import dz.mystore.core.model.AdminThemeStyle
 import dz.mystore.core.model.UserRole
 import dz.mystore.core.ui.components.ElfakherPrimaryButton
 import dz.mystore.core.ui.components.OfflineBanner
@@ -63,9 +64,27 @@ class MainActivity : ComponentActivity() {
         setContent {
             val scope = rememberCoroutineScope()
             val session by sessionStore.sessionFlow.collectAsState(initial = null)
+            val adminTheme by sessionStore.adminThemeFlow.collectAsState(initial = AdminThemeStyle.PEARL_WHITE)
             val isOnline by connectivity.isOnlineFlow.collectAsState(initial = true)
             var invalidationBanner by remember { mutableStateOf<String?>(null) }
             var adminInOpsMode by rememberSaveable(session?.userId) { mutableStateOf(false) }
+
+            val isAdminMode = session?.role == UserRole.ADMIN && !adminInOpsMode
+            LaunchedEffect(isAdminMode, adminTheme) {
+                val useLightBars = isAdminMode && adminTheme == AdminThemeStyle.PEARL_WHITE
+                enableEdgeToEdge(
+                    statusBarStyle = if (useLightBars) {
+                        SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                    },
+                    navigationBarStyle = if (useLightBars) {
+                        SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                    } else {
+                        SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                    }
+                )
+            }
 
             // Shared-Phone Security (ATK-09): enable FLAG_SECURE whenever an Admin is signed in
             // to block Android Recents screenshots of profits/cashbox!
@@ -87,7 +106,10 @@ class MainActivity : ComponentActivity() {
             }
 
             val current = session
-            MyStoreTheme(isAdminGlassMode = current?.role == UserRole.ADMIN && !adminInOpsMode) {
+            MyStoreTheme(
+                isAdminGlassMode = isAdminMode,
+                adminTheme = adminTheme
+            ) {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     when {
                         current == null -> {
@@ -119,6 +141,8 @@ class MainActivity : ComponentActivity() {
                                 isOnline = isOnline,
                                 viewModel = adminVm,
                                 logoResId = R.drawable.ic_elfakher_logo,
+                                adminTheme = adminTheme,
+                                onSelectTheme = { style -> scope.launch { sessionStore.saveAdminTheme(style) } },
                                 onSwitchToWorkerOps = { adminInOpsMode = true },
                                 onLogout = { scope.launch { client.logoutAndWipe() } }
                             )

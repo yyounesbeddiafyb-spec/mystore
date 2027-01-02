@@ -37,10 +37,22 @@ pub fn build_router(state: AppState) -> Router {
         // Fabrics
         .route("/api/v1/fabrics", get(fabrics::list_fabrics))
         .route("/api/v1/admin/fabrics", post(fabrics::create_fabric))
+        .route(
+            "/api/v1/admin/fabrics/gamme",
+            post(fabrics::create_fabric_gamme),
+        )
+        .route(
+            "/api/v1/admin/fabrics/gamme/restock",
+            post(fabrics::restock_fabric_gamme),
+        )
         .route("/api/v1/admin/fabrics/{id}", patch(fabrics::update_fabric))
         .route(
             "/api/v1/admin/fabrics/{id}/restock",
             post(fabrics::restock_fabric),
+        )
+        .route(
+            "/api/v1/admin/fabrics/{id}/adjust-stock",
+            post(fabrics::adjust_fabric_stock),
         )
         .route(
             "/api/v1/admin/fabrics/{id}/revalue",

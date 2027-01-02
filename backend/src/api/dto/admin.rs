@@ -11,6 +11,7 @@ pub struct AdminFabricDto {
     pub id: Uuid,
     pub sku: Option<String>,
     pub name: String,
+    pub fabric_group: Option<String>,
     pub color: Option<String>,
     pub supplier_note: Option<String>,
     pub purchase_price_per_meter_dzd: i64,
@@ -18,6 +19,7 @@ pub struct AdminFabricDto {
     pub available_cm: i64,
     pub inventory_value_dzd: i64,
     pub low_stock_threshold_cm: i64,
+    pub is_estimated_stock: bool,
     pub is_low_stock: bool,
     pub is_active: bool,
 }

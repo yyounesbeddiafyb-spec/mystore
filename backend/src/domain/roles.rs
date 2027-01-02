@@ -202,6 +202,7 @@ pub enum JournalEventType {
     OwnerDraw,
     FabricRestock,
     InventoryRevaluation,
+    FabricStockAdjustment,
     FabricSale,
     OrderCreatedDeposit,
     OrderAdditionalDeposit,

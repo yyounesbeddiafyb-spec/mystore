@@ -12,6 +12,7 @@ pub struct WorkerFabricDto {
     pub id: Uuid,
     pub sku: Option<String>,
     pub name: String,
+    pub fabric_group: Option<String>,
     pub color: Option<String>,
     pub sale_price_per_meter_dzd: i64,
     pub available_cm: i64,

@@ -233,9 +233,27 @@ class AdminViewModel(private val client: MyStoreClient) : ViewModel() {
         }
     }
 
+    fun createFabricGamme(req: CreateFabricGammeAdminRequest) = runMutation("تم حفظ غاما الألوان بنجاح") {
+        client.executeIdempotentMutation("POST", "/api/v1/admin/fabrics/gamme", req) { api, key ->
+            api.createAdminFabricGamme(key, req)
+        }
+    }
+
+    fun restockFabricGamme(req: RestockFabricGammeAdminRequest) = runMutation("تم تموين الغاما وتوزيع التكلفة بدقة من الصندوق") {
+        client.executeIdempotentMutation("POST", "/api/v1/admin/fabrics/gamme/restock", req) { api, key ->
+            api.restockAdminFabricGamme(key, req)
+        }
+    }
+
     fun restockFabric(fabricId: String, req: RestockFabricAdminRequest) = runMutation("تم تموين القماش وتحديث المتوسط المرجح") {
         client.executeIdempotentMutation("POST", "/api/v1/admin/fabrics/$fabricId/restock", req) { api, key ->
             api.restockAdminFabric(fabricId, key, req)
+        }
+    }
+
+    fun adjustFabricStock(fabricId: String, req: AdjustFabricStockAdminRequest) = runMutation("تمت تسوية ميتراج القماش بنجاح") {
+        client.executeIdempotentMutation("POST", "/api/v1/admin/fabrics/$fabricId/adjust-stock", req) { api, key ->
+            api.adjustAdminFabricStock(fabricId, key, req)
         }
     }
 

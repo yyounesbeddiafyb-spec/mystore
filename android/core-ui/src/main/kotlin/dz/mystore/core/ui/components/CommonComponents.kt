@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import dz.mystore.core.model.AlgerianMoneyFormatter
 import dz.mystore.core.model.Centimeters
 import dz.mystore.core.model.DzdMath
+import dz.mystore.core.ui.theme.LocalAdminPalette
 import dz.mystore.core.ui.theme.MyStoreColors
 
 /** Instant high-contrast offline warning banner (Online-First resilience layer 1). */
@@ -441,32 +442,28 @@ fun MetersInputField(
 }
 
 /**
- * Crisp elevated executive obsidian card with subtle luminous accent sheen and hairline border.
- * Smooth 60 FPS across all Android versions without muddy white-alpha washing.
+ * Theme-aware elevated executive card supporting Pearl White, Royal Obsidian, and Atelier Emerald.
  */
 @Composable
 fun AdminGlassCard(
     modifier: Modifier = Modifier,
-    accentColor: Color = MyStoreColors.AdminGold,
+    accentColor: Color? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val p = LocalAdminPalette.current
+    val effAccent = accentColor ?: p.gold
     val shape = RoundedCornerShape(22.dp)
-    val bgBrush = Brush.verticalGradient(
-        colors = listOf(
-            Color(0xFF141D2F),
-            Color(0xFF101726)
-        )
-    )
+    val bgBrush = Brush.verticalGradient(colors = listOf(p.surfaceTop, p.surface))
     val sheenBrush = Brush.horizontalGradient(
         colors = listOf(
-            accentColor.copy(alpha = 0.08f),
+            effAccent.copy(alpha = if (p.isDark) 0.08f else 0.04f),
             Color.Transparent
         )
     )
     val borderBrush = Brush.linearGradient(
         colors = listOf(
-            accentColor.copy(alpha = 0.30f),
-            MyStoreColors.AdminHairline
+            effAccent.copy(alpha = if (p.isDark) 0.30f else 0.34f),
+            p.hairline
         )
     )
 
@@ -474,6 +471,7 @@ fun AdminGlassCard(
         shape = shape,
         color = Color.Transparent,
         border = BorderStroke(1.dp, borderBrush),
+        shadowElevation = p.cardElevation,
         modifier = modifier
             .clip(shape)
             .background(bgBrush)

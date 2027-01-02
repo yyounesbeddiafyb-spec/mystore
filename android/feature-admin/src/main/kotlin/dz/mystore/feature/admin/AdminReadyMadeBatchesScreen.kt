@@ -27,7 +27,7 @@ import dz.mystore.core.model.ReadyMadeBatchStatus
 import dz.mystore.core.model.formatCmAsMeters
 import dz.mystore.core.ui.components.DzdAmountField
 import dz.mystore.core.ui.components.MetersInputField
-import dz.mystore.core.ui.theme.MyStoreColors
+import dz.mystore.core.ui.theme.LocalAdminPalette
 
 /**
  * Redesigned Admin-only 2-stage Ready-Made Production Batches UI (`1210 -> 1232 -> 1220`).
@@ -44,6 +44,7 @@ fun AdminReadyMadeBatchesSection(
     onCloseBatch: (String, CloseReadyMadeBatchRequest) -> Unit,
     onProduceSingle: (ProduceReadyMadeRequest) -> Unit
 ) {
+    val pal = LocalAdminPalette.current
     var statusFilter by remember { mutableStateOf<ReadyMadeBatchStatus?>(ReadyMadeBatchStatus.OPEN) }
     var showOpenDialog by remember { mutableStateOf(false) }
     var showQuickSingleDialog by remember { mutableStateOf(false) }
@@ -64,7 +65,7 @@ fun AdminReadyMadeBatchesSection(
     }
 
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        AdminHeroCard(accentColor = MyStoreColors.AdminGold) {
+        AdminHeroCard(accentColor = pal.gold) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -73,24 +74,24 @@ fun AdminReadyMadeBatchesSection(
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         "قماش قيد التشغيل بالورشة",
-                        color = MyStoreColors.AdminTextSecondary,
+                        color = pal.textSecondary,
                         style = MaterialTheme.typography.bodySmall
                     )
                     Text(
                         AlgerianMoneyFormatter.formatDzd(wipTotalDzd),
-                        color = MyStoreColors.AdminGold,
+                        color = pal.gold,
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Black
                     )
                     Text(
                         "${formatCmAsMeters(wipTotalCm)} متبقية في ${openBatches.size} دفعة مفتوحة",
-                        color = MyStoreColors.AdminTextSecondary,
+                        color = pal.textSecondary,
                         style = MaterialTheme.typography.labelSmall
                     )
                 }
                 AdminStatusPill(
                     label = "${batches.size} دفعة",
-                    color = MyStoreColors.AdminGold,
+                    color = pal.gold,
                     icon = Icons.Rounded.PrecisionManufacturing
                 )
             }
@@ -101,8 +102,8 @@ fun AdminReadyMadeBatchesSection(
                 text = "فتح دفعة قماش",
                 icon = Icons.Rounded.AddBox,
                 enabled = activeFabrics.isNotEmpty(),
-                containerColor = MyStoreColors.AdminEmerald,
-                contentColor = Color(0xFF041D15),
+                containerColor = pal.emerald,
+                contentColor = pal.onEmerald,
                 onClick = { showOpenDialog = true },
                 modifier = Modifier.weight(1.3f)
             )
@@ -110,7 +111,7 @@ fun AdminReadyMadeBatchesSection(
                 text = "قطعة سريعة",
                 icon = Icons.Rounded.FlashOn,
                 enabled = activeFabrics.isNotEmpty(),
-                accent = MyStoreColors.AdminGold,
+                accent = pal.gold,
                 onClick = { showQuickSingleDialog = true },
                 modifier = Modifier.weight(1f)
             )
@@ -125,20 +126,20 @@ fun AdminReadyMadeBatchesSection(
                 selected = statusFilter == ReadyMadeBatchStatus.OPEN,
                 onClick = { statusFilter = ReadyMadeBatchStatus.OPEN },
                 icon = Icons.Rounded.PendingActions,
-                accent = MyStoreColors.AdminGold
+                accent = pal.gold
             )
             AdminPillButton(
                 label = "مغلقة (${batches.count { it.status == ReadyMadeBatchStatus.CLOSED }})",
                 selected = statusFilter == ReadyMadeBatchStatus.CLOSED,
                 onClick = { statusFilter = ReadyMadeBatchStatus.CLOSED },
                 icon = Icons.Rounded.TaskAlt,
-                accent = MyStoreColors.AdminEmerald
+                accent = pal.emerald
             )
             AdminPillButton(
                 label = "الكل (${batches.size})",
                 selected = statusFilter == null,
                 onClick = { statusFilter = null },
-                accent = MyStoreColors.AdminSky
+                accent = pal.sky
             )
         }
 
@@ -241,8 +242,9 @@ private fun BatchCard(
     onReceive: () -> Unit,
     onClose: () -> Unit
 ) {
+    val pal = LocalAdminPalette.current
     val isOpen = batch.status == ReadyMadeBatchStatus.OPEN
-    val badgeColor = if (isOpen) MyStoreColors.AdminGold else MyStoreColors.AdminEmerald
+    val badgeColor = if (isOpen) pal.gold else pal.emerald
 
     AdminLuxuryCard(accentColor = badgeColor) {
         Row(
@@ -259,7 +261,7 @@ private fun BatchCard(
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     "دفعة #${batch.batchNumber} — ${batch.title}",
-                    color = MyStoreColors.AdminTextPrimary,
+                    color = pal.textPrimary,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.ExtraBold
                 )
@@ -267,7 +269,7 @@ private fun BatchCard(
                     AdminStatusPill(batch.status.labelAr, badgeColor)
                     Text(
                         "${batch.totalProducedCount} قطعة",
-                        color = MyStoreColors.AdminTextSecondary,
+                        color = pal.textSecondary,
                         style = MaterialTheme.typography.labelSmall
                     )
                 }
@@ -284,7 +286,7 @@ private fun BatchCard(
                 Text(
                     if (isOpen) "متبقي ${formatCmAsMeters(batch.totalRemainingCm)}"
                     else "مُرجع ${formatCmAsMeters(batch.totalReturnedCm)}",
-                    color = MyStoreColors.AdminTextSecondary,
+                    color = pal.textSecondary,
                     style = MaterialTheme.typography.labelSmall
                 )
             }
@@ -299,13 +301,13 @@ private fun BatchCard(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(
                         "${bf.fabricName} (${bf.producedCount} قطعة)",
-                        color = MyStoreColors.AdminTextPrimary,
+                        color = pal.textPrimary,
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
                         "${formatCmAsMeters(bf.remainingCm)} / ${formatCmAsMeters(bf.initialCm)}",
-                        color = MyStoreColors.AdminTextSecondary,
+                        color = pal.textSecondary,
                         style = MaterialTheme.typography.labelSmall
                     )
                 }
@@ -314,14 +316,14 @@ private fun BatchCard(
                         .fillMaxWidth()
                         .height(6.dp)
                         .clip(RoundedCornerShape(50))
-                        .background(MyStoreColors.AdminSurfaceSubtle)
+                        .background(pal.surfaceSubtle)
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth(consumedRatio.coerceAtLeast(0.02f))
                             .fillMaxHeight()
                             .clip(RoundedCornerShape(50))
-                            .background(if (isOpen) MyStoreColors.AdminSky else MyStoreColors.AdminEmerald)
+                            .background(if (isOpen) pal.sky else pal.emerald)
                     )
                 }
             }
@@ -331,7 +333,7 @@ private fun BatchCard(
             val groupedByStyle = batch.abayas.groupBy { it.modelStyle?.takeIf { s -> s.isNotBlank() } ?: it.title }
             Text(
                 "الموديلات المستلمة: " + groupedByStyle.entries.joinToString(" • ") { "${it.key} (${it.value.size})" },
-                color = MyStoreColors.AdminTextSecondary,
+                color = pal.textSecondary,
                 style = MaterialTheme.typography.labelSmall
             )
         }
@@ -342,7 +344,7 @@ private fun BatchCard(
                     text = "قماش",
                     icon = Icons.Rounded.Add,
                     enabled = !isSubmitting,
-                    accent = MyStoreColors.AdminSky,
+                    accent = pal.sky,
                     onClick = onAddFabric,
                     modifier = Modifier.weight(0.95f)
                 )
@@ -350,7 +352,7 @@ private fun BatchCard(
                     text = "استلام قطع",
                     icon = Icons.Rounded.MoveToInbox,
                     enabled = !isSubmitting,
-                    accent = MyStoreColors.AdminEmerald,
+                    accent = pal.emerald,
                     onClick = onReceive,
                     modifier = Modifier.weight(1.2f)
                 )
@@ -380,6 +382,7 @@ private fun OpenBatchDialog(
     onDismiss: () -> Unit,
     onConfirm: (OpenReadyMadeBatchRequest) -> Unit
 ) {
+    val pal = LocalAdminPalette.current
     var title by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
     var nextId by remember { mutableIntStateOf(1) }
@@ -418,8 +421,8 @@ private fun OpenBatchDialog(
             val chosen = fabrics.find { it.id == line.fabricId } ?: fabrics.first()
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = MyStoreColors.AdminSurface,
-                border = BorderStroke(1.dp, MyStoreColors.AdminHairline),
+                color = pal.surface,
+                border = BorderStroke(1.dp, pal.hairline),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -428,10 +431,10 @@ private fun OpenBatchDialog(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("قماش #${idx + 1}: ${chosen.name}", color = MyStoreColors.AdminTextPrimary, fontWeight = FontWeight.Bold)
+                        Text("قماش #${idx + 1}: ${chosen.name}", color = pal.textPrimary, fontWeight = FontWeight.Bold)
                         if (lines.size > 1) {
                             IconButton(onClick = { lines.removeAt(idx) }, modifier = Modifier.size(28.dp)) {
-                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "حذف", tint = MyStoreColors.AdminRose)
+                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "حذف", tint = pal.rose)
                             }
                         }
                     }
@@ -444,7 +447,7 @@ private fun OpenBatchDialog(
                                 label = "${f.name} (${formatCmAsMeters(f.availableCm)})",
                                 selected = line.fabricId == f.id,
                                 onClick = { lines[idx] = line.copy(fabricId = f.id) },
-                                accent = MyStoreColors.AdminSky
+                                accent = pal.sky
                             )
                         }
                     }
@@ -459,7 +462,7 @@ private fun OpenBatchDialog(
         AdminSecondaryButton(
             text = "إضافة رولو / نوع قماش آخر",
             icon = Icons.Rounded.Add,
-            accent = MyStoreColors.AdminSky,
+            accent = pal.sky,
             onClick = { lines.add(DraftBatchFabricLine(id = nextId++, fabricId = fabrics.firstOrNull()?.id.orEmpty())) },
             modifier = Modifier.fillMaxWidth()
         )
@@ -481,6 +484,7 @@ private fun AddFabricToBatchDialog(
     onDismiss: () -> Unit,
     onConfirm: (AddBatchFabricRequest) -> Unit
 ) {
+    val pal = LocalAdminPalette.current
     var selectedFab by remember { mutableStateOf(fabrics.firstOrNull()) }
     var metersRaw by remember { mutableStateOf("5.0") }
     var cm by remember { mutableStateOf<Centimeters?>(Centimeters(500)) }
@@ -490,9 +494,9 @@ private fun AddFabricToBatchDialog(
         title = "إضافة قماش للدفعة #${batch.batchNumber}",
         subtitle = batch.title,
         icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
-        iconTint = MyStoreColors.AdminSky,
-        confirmColor = MyStoreColors.AdminSky,
-        confirmTextColor = Color(0xFF071A30),
+        iconTint = pal.sky,
+        confirmColor = pal.sky,
+        confirmTextColor = pal.onSky,
         confirmText = "إضافة للدفعة",
         confirmEnabled = !isSubmitting && selectedFab != null && cm != null,
         onDismiss = onDismiss,
@@ -514,7 +518,7 @@ private fun AddFabricToBatchDialog(
                     label = "${f.name} (${formatCmAsMeters(f.availableCm)})",
                     selected = selectedFab?.id == f.id,
                     onClick = { selectedFab = f },
-                    accent = MyStoreColors.AdminSky
+                    accent = pal.sky
                 )
             }
         }
@@ -530,6 +534,7 @@ private fun QuickSingleReadyMadeDialog(
     onDismiss: () -> Unit,
     onConfirm: (ProduceReadyMadeRequest) -> Unit
 ) {
+    val pal = LocalAdminPalette.current
     var title by remember { mutableStateOf("") }
     var fab by remember { mutableStateOf(fabrics.firstOrNull()) }
     var metersRaw by remember { mutableStateOf("3.0") }
@@ -568,7 +573,7 @@ private fun QuickSingleReadyMadeDialog(
                     label = "${f.name} (${formatCmAsMeters(f.availableCm)})",
                     selected = fab?.id == f.id,
                     onClick = { fab = f },
-                    accent = MyStoreColors.AdminGold
+                    accent = pal.gold
                 )
             }
         }
@@ -586,6 +591,7 @@ private fun ReceiveFromBatchDialog(
     onDismiss: () -> Unit,
     onConfirm: (ReceiveReadyMadeBatchRequest) -> Unit
 ) {
+    val pal = LocalAdminPalette.current
     val activeFabrics = remember(batch) { batch.fabrics.filter { it.remainingCm > 0L } }
     var selectedBf by remember { mutableStateOf(activeFabrics.firstOrNull()) }
     var modelStyle by remember { mutableStateOf("كلوش") }
@@ -606,9 +612,9 @@ private fun ReceiveFromBatchDialog(
         title = "استلام قطع من دفعة #${batch.batchNumber}",
         subtitle = "تُضاف فوراً للمخزون وقائمة التوزيع وتبقى الدفعة مفتوحة",
         icon = Icons.Rounded.MoveToInbox,
-        iconTint = MyStoreColors.AdminEmerald,
-        confirmColor = MyStoreColors.AdminEmerald,
-        confirmTextColor = Color(0xFF041D15),
+        iconTint = pal.emerald,
+        confirmColor = pal.emerald,
+        confirmTextColor = pal.onEmerald,
         confirmText = "استلام للمخزون",
         confirmEnabled = !isSubmitting && valid,
         onDismiss = onDismiss,
@@ -641,7 +647,7 @@ private fun ReceiveFromBatchDialog(
                     label = "${bf.fabricName} (${formatCmAsMeters(bf.remainingCm)})",
                     selected = selectedBf?.id == bf.id,
                     onClick = { selectedBf = bf },
-                    accent = MyStoreColors.AdminEmerald
+                    accent = pal.emerald
                 )
             }
         }
@@ -657,7 +663,7 @@ private fun ReceiveFromBatchDialog(
         if (selectedBf != null && neededCm > selectedBf!!.remainingCm) {
             AdminStatusPill(
                 label = "المطلوب (${formatCmAsMeters(neededCm)}) يتجاوز المتبقي (${formatCmAsMeters(selectedBf!!.remainingCm)})",
-                color = MyStoreColors.AdminRose,
+                color = pal.rose,
                 icon = Icons.Rounded.WarningAmber
             )
         }
@@ -689,6 +695,7 @@ private fun CloseBatchDialog(
     onDismiss: () -> Unit,
     onConfirm: (CloseReadyMadeBatchRequest) -> Unit
 ) {
+    val pal = LocalAdminPalette.current
     val returnInputs = remember(batch) {
         mutableStateMapOf<String, String>().apply {
             batch.fabrics.forEach { put(it.id, "0") }
@@ -746,7 +753,7 @@ private fun CloseBatchDialog(
             )
         }
     ) {
-        Text("1) القماش السليم المرتجع للمخزون:", color = MyStoreColors.AdminGold, fontWeight = FontWeight.Bold)
+        Text("1) القماش السليم المرتجع للمخزون:", color = pal.gold, fontWeight = FontWeight.Bold)
         batch.fabrics.forEach { bf ->
             if (bf.remainingCm > 0L) {
                 OutlinedTextField(
@@ -759,14 +766,14 @@ private fun CloseBatchDialog(
             }
         }
 
-        HorizontalDivider(color = MyStoreColors.AdminHairline)
-        Text("2) العبايات النهائية المستلمة عند الإغلاق:", color = MyStoreColors.AdminEmerald, fontWeight = FontWeight.Bold)
+        HorizontalDivider(color = pal.hairline)
+        Text("2) العبايات النهائية المستلمة عند الإغلاق:", color = pal.emerald, fontWeight = FontWeight.Bold)
         finalGroups.forEachIndexed { idx, g ->
             val bf = batch.fabrics.find { it.id == g.batchFabricId } ?: batch.fabrics.first()
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = MyStoreColors.AdminSurface,
-                border = BorderStroke(1.dp, MyStoreColors.AdminHairline),
+                color = pal.surface,
+                border = BorderStroke(1.dp, pal.hairline),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -775,9 +782,9 @@ private fun CloseBatchDialog(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("موديل #${idx + 1} (${bf.fabricName})", color = MyStoreColors.AdminTextPrimary, fontWeight = FontWeight.Bold)
+                        Text("موديل #${idx + 1} (${bf.fabricName})", color = pal.textPrimary, fontWeight = FontWeight.Bold)
                         IconButton(onClick = { finalGroups.removeAt(idx) }, modifier = Modifier.size(28.dp)) {
-                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "حذف", tint = MyStoreColors.AdminRose)
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "حذف", tint = pal.rose)
                         }
                     }
                     Row(
@@ -789,7 +796,7 @@ private fun CloseBatchDialog(
                                 label = opt.fabricName,
                                 selected = g.batchFabricId == opt.id,
                                 onClick = { finalGroups[idx] = g.copy(batchFabricId = opt.id) },
-                                accent = MyStoreColors.AdminEmerald
+                                accent = pal.emerald
                             )
                         }
                     }
@@ -838,7 +845,7 @@ private fun CloseBatchDialog(
         AdminSecondaryButton(
             text = "إضافة موديل / مقاس آخر",
             icon = Icons.Rounded.Add,
-            accent = MyStoreColors.AdminEmerald,
+            accent = pal.emerald,
             onClick = {
                 batch.fabrics.firstOrNull()?.let { bf ->
                     finalGroups.add(DraftCloseGroup(id = nextId++, batchFabricId = bf.id))

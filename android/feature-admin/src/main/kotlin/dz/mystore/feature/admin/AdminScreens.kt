@@ -39,9 +39,8 @@ import androidx.compose.ui.unit.dp
 import dz.mystore.core.data.remote.*
 import dz.mystore.core.model.*
 import dz.mystore.core.ui.components.DzdAmountField
-import dz.mystore.core.ui.components.MetersInputField
 import dz.mystore.core.ui.components.OfflineBanner
-import dz.mystore.core.ui.theme.MyStoreColors
+import dz.mystore.core.ui.theme.LocalAdminPalette
 import kotlin.math.abs
 
 private data class AdminNavItem(
@@ -65,23 +64,27 @@ fun AdminRootScreen(
     viewModel: AdminViewModel,
     onSwitchToWorkerOps: () -> Unit,
     onLogout: () -> Unit,
-    logoResId: Int? = null
+    logoResId: Int? = null,
+    adminTheme: AdminThemeStyle = AdminThemeStyle.PEARL_WHITE,
+    onSelectTheme: (AdminThemeStyle) -> Unit = {}
 ) {
+    val pal = LocalAdminPalette.current
     val state by viewModel.state.collectAsState()
     var activeTab by remember { mutableIntStateOf(0) }
+    var showThemePicker by remember { mutableStateOf(false) }
     val currentNav = ADMIN_NAV_ITEMS[activeTab]
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MyStoreColors.AdminCanvas)
+            .background(pal.canvas)
     ) {
         // Subtle ambient Champagne Gold executive glow behind header
         Canvas(modifier = Modifier.fillMaxWidth().height(260.dp)) {
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        MyStoreColors.AdminGold.copy(alpha = 0.14f),
+                        pal.gold.copy(alpha = if (pal.isDark) 0.14f else 0.08f),
                         Color.Transparent
                     ),
                     center = Offset(size.width * 0.85f, 0f),
@@ -93,7 +96,7 @@ fun AdminRootScreen(
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        MyStoreColors.AdminEmerald.copy(alpha = 0.08f),
+                        pal.emerald.copy(alpha = if (pal.isDark) 0.08f else 0.05f),
                         Color.Transparent
                     ),
                     center = Offset(size.width * 0.1f, size.height * 0.2f),
@@ -112,6 +115,7 @@ fun AdminRootScreen(
                     adminName = adminName,
                     logoResId = logoResId,
                     isRefreshing = state.isLoading,
+                    onOpenThemePicker = { showThemePicker = true },
                     onSwitchToWorkerOps = onSwitchToWorkerOps,
                     onRefresh = { viewModel.refreshAll() },
                     onLogout = onLogout
@@ -137,10 +141,10 @@ fun AdminRootScreen(
                     enter = fadeIn(),
                     exit = fadeOut()
                 ) {
-                    val accent = if (state.isError) MyStoreColors.AdminRose else MyStoreColors.AdminEmerald
+                    val accent = if (state.isError) pal.rose else pal.emerald
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = if (state.isError) Color(0xFF2B1119) else Color(0xFF0D261F),
+                        color = if (state.isError) pal.bannerErrorBg else pal.bannerSuccessBg,
                         border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -159,7 +163,7 @@ fun AdminRootScreen(
                             )
                             Text(
                                 text = state.bannerMessage.orEmpty(),
-                                color = MyStoreColors.AdminTextPrimary,
+                                color = pal.textPrimary,
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.weight(1f)
@@ -171,7 +175,7 @@ fun AdminRootScreen(
                                 Icon(
                                     Icons.Rounded.Close,
                                     contentDescription = "إغلاق",
-                                    tint = MyStoreColors.AdminTextSecondary,
+                                    tint = pal.textSecondary,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
@@ -181,8 +185,8 @@ fun AdminRootScreen(
 
                 if (state.isLoading) {
                     LinearProgressIndicator(
-                        color = MyStoreColors.AdminGold,
-                        trackColor = MyStoreColors.AdminSurfaceSubtle,
+                        color = pal.gold,
+                        trackColor = pal.surfaceSubtle,
                         modifier = Modifier.fillMaxWidth().height(2.dp)
                     )
                 }
@@ -197,6 +201,9 @@ fun AdminRootScreen(
                             fabrics = state.fabrics,
                             isSubmitting = state.isSubmitting,
                             onCreate = { viewModel.createFabric(it) },
+                            onCreateGamme = { viewModel.createFabricGamme(it) },
+                            onRestockGamme = { viewModel.restockFabricGamme(it) },
+                            onAdjustStock = { id, r -> viewModel.adjustFabricStock(id, r) },
                             onCreateOpeningReadyMade = { viewModel.createOpeningReadyMade(it) },
                             onRestock = { id, r -> viewModel.restockFabric(id, r) },
                             onUpdateSalePrice = { id, p, reason -> viewModel.updateFabricSalePrice(id, p, reason) }
@@ -232,6 +239,8 @@ fun AdminRootScreen(
                             users = state.users,
                             auditLogs = state.auditLogs,
                             isSubmitting = state.isSubmitting,
+                            adminTheme = adminTheme,
+                            onSelectTheme = onSelectTheme,
                             onUpdateCut = { m, f, b, mc, me, ma ->
                                 viewModel.updateTailoringCut(m, f, b, mc, me, ma)
                             },
@@ -243,6 +252,16 @@ fun AdminRootScreen(
             }
         }
     }
+
+    if (showThemePicker) {
+        AdminThemePickerDialog(
+            currentTheme = adminTheme,
+            onSelectTheme = { style ->
+                onSelectTheme(style)
+            },
+            onDismiss = { showThemePicker = false }
+        )
+    }
 }
 
 @Composable
@@ -251,10 +270,12 @@ private fun AdminExecutiveHeader(
     adminName: String,
     logoResId: Int?,
     isRefreshing: Boolean,
+    onOpenThemePicker: () -> Unit,
     onSwitchToWorkerOps: () -> Unit,
     onRefresh: () -> Unit,
     onLogout: () -> Unit
 ) {
+    val pal = LocalAdminPalette.current
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -269,8 +290,8 @@ private fun AdminExecutiveHeader(
             // Gold-ringed Elfakher brand mark
             Surface(
                 shape = CircleShape,
-                color = MyStoreColors.AdminSurfaceElevated,
-                border = BorderStroke(1.5.dp, MyStoreColors.AdminGold.copy(alpha = 0.72f)),
+                color = pal.surfaceElevated,
+                border = BorderStroke(1.5.dp, pal.gold.copy(alpha = 0.72f)),
                 modifier = Modifier.size(44.dp)
             ) {
                 Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(4.dp)) {
@@ -284,7 +305,7 @@ private fun AdminExecutiveHeader(
                         Icon(
                             Icons.Rounded.Diamond,
                             contentDescription = "الفاخر",
-                            tint = MyStoreColors.AdminGold,
+                            tint = pal.gold,
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -294,7 +315,7 @@ private fun AdminExecutiveHeader(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    color = MyStoreColors.AdminTextPrimary,
+                    color = pal.textPrimary,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Black,
                     maxLines = 1,
@@ -302,7 +323,7 @@ private fun AdminExecutiveHeader(
                 )
                 Text(
                     text = "المدير • $adminName",
-                    color = MyStoreColors.AdminGold,
+                    color = pal.gold,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -313,8 +334,8 @@ private fun AdminExecutiveHeader(
             // Single sleek gold pill button to switch to Worker/POS ops mode
             Surface(
                 shape = RoundedCornerShape(50),
-                color = MyStoreColors.AdminGoldSoft,
-                border = BorderStroke(1.dp, MyStoreColors.AdminGold.copy(alpha = 0.55f)),
+                color = pal.goldSoft,
+                border = BorderStroke(1.dp, pal.gold.copy(alpha = 0.55f)),
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
                     .clickable(onClick = onSwitchToWorkerOps)
@@ -327,12 +348,12 @@ private fun AdminExecutiveHeader(
                     Icon(
                         Icons.Rounded.Storefront,
                         contentDescription = null,
-                        tint = MyStoreColors.AdminGold,
+                        tint = pal.gold,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
                         text = "البيع",
-                        color = MyStoreColors.AdminGold,
+                        color = pal.gold,
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.ExtraBold
                     )
@@ -341,10 +362,29 @@ private fun AdminExecutiveHeader(
 
             Surface(
                 shape = CircleShape,
-                color = MyStoreColors.AdminSurfaceElevated,
-                border = BorderStroke(1.dp, MyStoreColors.AdminHairline),
+                color = pal.goldSoft,
+                border = BorderStroke(1.dp, pal.gold.copy(alpha = 0.42f)),
                 modifier = Modifier
-                    .size(38.dp)
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .clickable(onClick = onOpenThemePicker)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Rounded.Palette,
+                        contentDescription = "تغيير الثيم",
+                        tint = pal.gold,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            Surface(
+                shape = CircleShape,
+                color = pal.surfaceElevated,
+                border = BorderStroke(1.dp, pal.hairline),
+                modifier = Modifier
+                    .size(36.dp)
                     .clip(CircleShape)
                     .clickable(enabled = !isRefreshing, onClick = onRefresh)
             ) {
@@ -352,18 +392,18 @@ private fun AdminExecutiveHeader(
                     Icon(
                         Icons.Rounded.Refresh,
                         contentDescription = "تحديث",
-                        tint = MyStoreColors.AdminTextPrimary,
-                        modifier = Modifier.size(19.dp)
+                        tint = pal.textPrimary,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
 
             Surface(
                 shape = CircleShape,
-                color = MyStoreColors.AdminRoseSoft,
-                border = BorderStroke(1.dp, MyStoreColors.AdminRose.copy(alpha = 0.32f)),
+                color = pal.roseSoft,
+                border = BorderStroke(1.dp, pal.rose.copy(alpha = 0.32f)),
                 modifier = Modifier
-                    .size(38.dp)
+                    .size(36.dp)
                     .clip(CircleShape)
                     .clickable(onClick = onLogout)
             ) {
@@ -371,7 +411,7 @@ private fun AdminExecutiveHeader(
                     Icon(
                         Icons.AutoMirrored.Rounded.Logout,
                         contentDescription = "خروج",
-                        tint = MyStoreColors.AdminRose,
+                        tint = pal.rose,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -386,6 +426,7 @@ private fun AdminFloatingDock(
     workshopBadge: Int,
     onSelectTab: (Int) -> Unit
 ) {
+    val pal = LocalAdminPalette.current
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -394,9 +435,9 @@ private fun AdminFloatingDock(
     ) {
         Surface(
             shape = RoundedCornerShape(26.dp),
-            color = MyStoreColors.AdminSurface,
-            border = BorderStroke(1.dp, MyStoreColors.AdminHairline),
-            shadowElevation = 14.dp,
+            color = pal.dockSurface,
+            border = BorderStroke(1.dp, pal.hairline),
+            shadowElevation = if (pal.isDark) 14.dp else 10.dp,
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
@@ -408,12 +449,12 @@ private fun AdminFloatingDock(
             ) {
                 ADMIN_NAV_ITEMS.forEachIndexed { idx, item ->
                     val selected = idx == activeTab
-                    val tint = if (selected) MyStoreColors.AdminGold else MyStoreColors.AdminTextSecondary
+                    val tint = if (selected) pal.gold else pal.textSecondary
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .clip(RoundedCornerShape(18.dp))
-                            .background(if (selected) MyStoreColors.AdminGoldSoft else Color.Transparent)
+                            .background(if (selected) pal.goldSoft else Color.Transparent)
                             .clickable { onSelectTab(idx) }
                             .padding(vertical = 8.dp),
                         contentAlignment = Alignment.Center
@@ -432,7 +473,7 @@ private fun AdminFloatingDock(
                                 if (idx == 2 && workshopBadge > 0) {
                                     Surface(
                                         shape = CircleShape,
-                                        color = MyStoreColors.AdminGold,
+                                        color = pal.gold,
                                         modifier = Modifier
                                             .align(Alignment.TopEnd)
                                             .offset(x = 8.dp, y = (-5).dp)
@@ -441,7 +482,7 @@ private fun AdminFloatingDock(
                                         Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
                                             Text(
                                                 text = if (workshopBadge > 99) "99+" else "$workshopBadge",
-                                                color = Color(0xFF171104),
+                                                color = pal.onGold,
                                                 style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.Black
                                             )
@@ -474,6 +515,7 @@ private fun AdminDashboardTab(
     state: AdminUiState,
     onSelectPeriod: (String, String?, String?) -> Unit
 ) {
+    val pal = LocalAdminPalette.current
     val dash = state.dashboard
     var customFrom by remember { mutableStateOf(state.customFrom) }
     var customTo by remember { mutableStateOf(state.customTo) }
@@ -507,7 +549,7 @@ private fun AdminDashboardTab(
         }
 
         if (state.selectedPeriod == "custom") {
-            AdminLuxuryCard(accentColor = MyStoreColors.AdminGold) {
+            AdminLuxuryCard(accentColor = pal.gold) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -549,7 +591,7 @@ private fun AdminDashboardTab(
 
         // HERO: True Accrual Net Profit
         val profitable = dash.periodTrueNetProfitDzd >= 0L
-        val profitAccent = if (profitable) MyStoreColors.AdminEmerald else MyStoreColors.AdminRose
+        val profitAccent = if (profitable) pal.emerald else pal.rose
         AdminHeroCard(accentColor = profitAccent) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -563,14 +605,14 @@ private fun AdminDashboardTab(
                 )
                 Text(
                     text = "${dash.fromDate} ← ${dash.toDate}",
-                    color = MyStoreColors.AdminTextSecondary,
+                    color = pal.textSecondary,
                     style = MaterialTheme.typography.labelSmall
                 )
             }
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = "الفائدة الصافية الحقيقية",
-                    color = MyStoreColors.AdminTextSecondary,
+                    color = pal.textSecondary,
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -582,30 +624,30 @@ private fun AdminDashboardTab(
                 )
                 Text(
                     text = "≈ ${AlgerianMoneyFormatter.formatCentimeHint(abs(dash.periodTrueNetProfitDzd))}",
-                    color = MyStoreColors.AdminTextSecondary,
+                    color = pal.textSecondary,
                     style = MaterialTheme.typography.labelSmall
                 )
             }
 
-            HorizontalDivider(color = MyStoreColors.AdminHairline)
+            HorizontalDivider(color = pal.hairline)
 
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 HeroStatMini(
                     label = "صافي المبيعات",
                     value = AlgerianMoneyFormatter.formatDzd(dash.periodNetRevenueDzd),
-                    color = MyStoreColors.AdminTextPrimary,
+                    color = pal.textPrimary,
                     modifier = Modifier.weight(1f)
                 )
                 HeroStatMini(
                     label = "التكاليف والخسائر",
                     value = AlgerianMoneyFormatter.formatDzd(dash.periodCogsAndLossesDzd),
-                    color = MyStoreColors.AdminGold,
+                    color = pal.gold,
                     modifier = Modifier.weight(1f)
                 )
                 HeroStatMini(
                     label = "المصاريف",
                     value = AlgerianMoneyFormatter.formatDzd(dash.periodOperatingExpensesDzd),
-                    color = MyStoreColors.AdminRose,
+                    color = pal.rose,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -613,7 +655,7 @@ private fun AdminDashboardTab(
             val balanced = dash.balanceSheetDiscrepancyDzd == 0L
             AdminStatusPill(
                 label = if (balanced) "الميزانية متطابقة 100% (0 دج فارق)" else "فارق محاسبي: ${dash.balanceSheetDiscrepancyDzd} دج",
-                color = if (balanced) MyStoreColors.AdminEmerald else MyStoreColors.AdminRose,
+                color = if (balanced) pal.emerald else pal.rose,
                 icon = if (balanced) Icons.Rounded.Verified else Icons.Rounded.WarningAmber
             )
         }
@@ -622,7 +664,7 @@ private fun AdminDashboardTab(
         AdminSectionHeader(
             title = "السيولة والتدفق النقدي",
             icon = Icons.Rounded.AccountBalanceWallet,
-            accent = MyStoreColors.AdminSky
+            accent = pal.sky
         )
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
             AdminKpiCard(
@@ -630,7 +672,7 @@ private fun AdminDashboardTab(
                 value = AlgerianMoneyFormatter.formatDzd(dash.cashboxBalanceDzd),
                 subtitle = "≈ ${AlgerianMoneyFormatter.formatCentimeHint(dash.cashboxBalanceDzd)}",
                 icon = Icons.Rounded.Savings,
-                accent = MyStoreColors.AdminSky,
+                accent = pal.sky,
                 modifier = Modifier.weight(1f)
             )
             AdminKpiCard(
@@ -638,7 +680,7 @@ private fun AdminDashboardTab(
                 value = "+${AlgerianMoneyFormatter.formatDzd(dash.periodCashInDzd)}",
                 subtitle = "خارج: -${AlgerianMoneyFormatter.formatDzd(dash.periodCashOutDzd)}",
                 icon = Icons.Rounded.SwapVert,
-                accent = MyStoreColors.AdminEmerald,
+                accent = pal.emerald,
                 modifier = Modifier.weight(1f)
             )
         }
@@ -647,7 +689,7 @@ private fun AdminDashboardTab(
         AdminSectionHeader(
             title = "الأصول والمخزون",
             icon = Icons.Rounded.Inventory2,
-            accent = MyStoreColors.AdminGold
+            accent = pal.gold
         )
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
             AdminKpiCard(
@@ -655,7 +697,7 @@ private fun AdminDashboardTab(
                 value = AlgerianMoneyFormatter.formatDzd(dash.fabricInventoryValueDzd),
                 subtitle = "متبقٍ: ${formatCmAsMeters(dash.fabricRemainingCm)}",
                 icon = Icons.Rounded.Layers,
-                accent = MyStoreColors.AdminEmerald,
+                accent = pal.emerald,
                 modifier = Modifier.weight(1f)
             )
             AdminKpiCard(
@@ -663,7 +705,7 @@ private fun AdminDashboardTab(
                 value = AlgerianMoneyFormatter.formatDzd(dash.readyMadeInventoryValueDzd),
                 subtitle = "${dash.readyMadeInStockCount} قطعة متوفرة",
                 icon = Icons.Rounded.Checkroom,
-                accent = MyStoreColors.AdminGold,
+                accent = pal.gold,
                 modifier = Modifier.weight(1f)
             )
         }
@@ -673,7 +715,7 @@ private fun AdminDashboardTab(
                 value = AlgerianMoneyFormatter.formatDzd(dash.wipFabricValueDzd),
                 subtitle = "مستهلك الفترة: ${formatCmAsMeters(dash.periodFabricConsumedCm)}",
                 icon = Icons.Rounded.ContentCut,
-                accent = MyStoreColors.AdminSky,
+                accent = pal.sky,
                 modifier = Modifier.weight(1f)
             )
             AdminKpiCard(
@@ -681,7 +723,7 @@ private fun AdminDashboardTab(
                 value = AlgerianMoneyFormatter.formatDzd(dash.wipReadyMadeFabricValueDzd),
                 subtitle = "حساب قيد الإنتاج",
                 icon = Icons.Rounded.PrecisionManufacturing,
-                accent = MyStoreColors.AdminViolet,
+                accent = pal.violet,
                 modifier = Modifier.weight(1f)
             )
         }
@@ -690,21 +732,21 @@ private fun AdminDashboardTab(
         AdminSectionHeader(
             title = "الذمم والالتزامات",
             icon = Icons.Rounded.Balance,
-            accent = MyStoreColors.AdminRose
+            accent = pal.rose
         )
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
             AdminKpiCard(
                 title = "ديون الزبائن (كريدي)",
                 value = AlgerianMoneyFormatter.formatDzd(dash.openCustomerDebtsDzd),
                 icon = Icons.Rounded.CreditScore,
-                accent = MyStoreColors.AdminRose,
+                accent = pal.rose,
                 modifier = Modifier.weight(1f)
             )
             AdminKpiCard(
                 title = "العربونات المفتوحة",
                 value = AlgerianMoneyFormatter.formatDzd(dash.openDepositsLiabilityDzd),
                 icon = Icons.Rounded.BookmarkAdded,
-                accent = MyStoreColors.AdminGold,
+                accent = pal.gold,
                 modifier = Modifier.weight(1f)
             )
         }
@@ -713,7 +755,7 @@ private fun AdminDashboardTab(
                 title = "مستحقات الخياطة",
                 value = AlgerianMoneyFormatter.formatDzd(dash.tailorPayableLiabilityDzd),
                 icon = Icons.Rounded.Engineering,
-                accent = MyStoreColors.AdminSky,
+                accent = pal.sky,
                 modifier = Modifier.weight(1f)
             )
             AdminKpiCard(
@@ -721,19 +763,19 @@ private fun AdminDashboardTab(
                 value = AlgerianMoneyFormatter.formatDzd(dash.periodOwnerDrawsDzd),
                 subtitle = "لا تؤثر على الربح",
                 icon = Icons.Rounded.NorthEast,
-                accent = MyStoreColors.AdminViolet,
+                accent = pal.violet,
                 modifier = Modifier.weight(1f)
             )
         }
 
         // Daily Trend Chart
         if (dash.dailyTrend.isNotEmpty()) {
-            AdminLuxuryCard(accentColor = MyStoreColors.AdminSky) {
+            AdminLuxuryCard(accentColor = pal.sky) {
                 AdminSectionHeader(
                     title = "حركة الصندوق والأرباح اليومية",
                     subtitle = "آخر ${dash.dailyTrend.takeLast(10).size} أيام",
                     icon = Icons.Rounded.BarChart,
-                    accent = MyStoreColors.AdminSky
+                    accent = pal.sky
                 )
                 DailyTrendChart(
                     points = dash.dailyTrend,
@@ -743,47 +785,47 @@ private fun AdminDashboardTab(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally)
                 ) {
-                    ChartLegendDot("داخل", MyStoreColors.AdminEmerald)
-                    ChartLegendDot("خارج", MyStoreColors.AdminRose)
-                    ChartLegendDot("صافي الربح", MyStoreColors.AdminGold)
+                    ChartLegendDot("داخل", pal.emerald)
+                    ChartLegendDot("خارج", pal.rose)
+                    ChartLegendDot("صافي الربح", pal.gold)
                 }
             }
         }
 
         // Concessions by Worker (Margin Guard)
-        AdminLuxuryCard(accentColor = MyStoreColors.AdminRose) {
+        AdminLuxuryCard(accentColor = pal.rose) {
             AdminSectionHeader(
                 title = "التخفيضات حسب كل عامل",
                 subtitle = "إجمالي الفترة: ${AlgerianMoneyFormatter.formatDzd(dash.periodConcessionsDzd)}",
                 icon = Icons.Rounded.Discount,
-                accent = MyStoreColors.AdminRose
+                accent = pal.rose
             )
             if (dash.concessionsByWorker.isEmpty()) {
                 Text(
                     "ممتاز — لا توجد تخفيضات أو تنازلات مسجلة خلال هذه الفترة.",
-                    color = MyStoreColors.AdminTextSecondary,
+                    color = pal.textSecondary,
                     style = MaterialTheme.typography.bodySmall
                 )
             } else {
                 dash.concessionsByWorker.forEachIndexed { idx, w ->
-                    if (idx > 0) HorizontalDivider(color = MyStoreColors.AdminHairline)
+                    if (idx > 0) HorizontalDivider(color = pal.hairline)
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        AdminAvatarBadge(name = w.fullName, accent = MyStoreColors.AdminRose, size = 38.dp)
+                        AdminAvatarBadge(name = w.fullName, accent = pal.rose, size = 38.dp)
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(w.fullName, color = MyStoreColors.AdminTextPrimary, fontWeight = FontWeight.Bold)
+                            Text(w.fullName, color = pal.textPrimary, fontWeight = FontWeight.Bold)
                             Text(
                                 "${w.concessionCount} عملية تخفيض",
-                                color = MyStoreColors.AdminTextSecondary,
+                                color = pal.textSecondary,
                                 style = MaterialTheme.typography.labelSmall
                             )
                         }
                         AdminStatusPill(
                             label = AlgerianMoneyFormatter.formatDzd(w.totalConcessionDzd),
-                            color = MyStoreColors.AdminRose
+                            color = pal.rose
                         )
                     }
                 }
@@ -796,22 +838,25 @@ private fun AdminDashboardTab(
 
 @Composable
 private fun HeroStatMini(label: String, value: String, color: Color, modifier: Modifier = Modifier) {
+    val pal = LocalAdminPalette.current
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(label, color = MyStoreColors.AdminTextMuted, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label, color = pal.textMuted, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(value, color = color, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 @Composable
 private fun ChartLegendDot(label: String, color: Color) {
+    val pal = LocalAdminPalette.current
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(modifier = Modifier.size(9.dp).clip(CircleShape).background(color))
-        Text(label, color = MyStoreColors.AdminTextSecondary, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+        Text(label, color = pal.textSecondary, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
     }
 }
 
 @Composable
 private fun DailyTrendChart(points: List<DailyTrendPointDto>, modifier: Modifier = Modifier) {
+    val pal = LocalAdminPalette.current
     val visible = points.takeLast(10)
     val maxVal = visible.maxOf { maxOf(it.cashInDzd, it.cashOutDzd, abs(it.netProfitDzd), 1L) }
 
@@ -821,7 +866,7 @@ private fun DailyTrendChart(points: List<DailyTrendPointDto>, modifier: Modifier
             for (i in 0..gridLines) {
                 val y = size.height * (i.toFloat() / gridLines.toFloat())
                 drawLine(
-                    color = Color(0xFF1F2B40),
+                    color = pal.chartGrid,
                     start = Offset(0f, y),
                     end = Offset(size.width, y),
                     strokeWidth = 1.5f
@@ -838,19 +883,19 @@ private fun DailyTrendChart(points: List<DailyTrendPointDto>, modifier: Modifier
                 val hProf = ((abs(p.netProfitDzd).toFloat() / maxVal.toFloat()) * size.height).coerceAtLeast(if (p.netProfitDzd != 0L) 6f else 0f)
 
                 drawRoundRect(
-                    color = MyStoreColors.AdminEmerald,
+                    color = pal.emerald,
                     topLeft = Offset(baseX, size.height - hIn),
                     size = Size(barWidth, hIn),
                     cornerRadius = CornerRadius(6f, 6f)
                 )
                 drawRoundRect(
-                    color = MyStoreColors.AdminRose,
+                    color = pal.rose,
                     topLeft = Offset(baseX + barWidth + gap, size.height - hOut),
                     size = Size(barWidth, hOut),
                     cornerRadius = CornerRadius(6f, 6f)
                 )
                 drawRoundRect(
-                    color = MyStoreColors.AdminGold,
+                    color = pal.gold,
                     topLeft = Offset(baseX + (barWidth + gap) * 2f, size.height - hProf),
                     size = Size(barWidth, hProf),
                     cornerRadius = CornerRadius(6f, 6f)
@@ -861,7 +906,7 @@ private fun DailyTrendChart(points: List<DailyTrendPointDto>, modifier: Modifier
             visible.forEach { p ->
                 Text(
                     text = p.date.takeLast(5),
-                    color = MyStoreColors.AdminTextMuted,
+                    color = pal.textMuted,
                     style = MaterialTheme.typography.labelSmall,
                     maxLines = 1,
                     modifier = Modifier.weight(1f),
@@ -872,326 +917,7 @@ private fun DailyTrendChart(points: List<DailyTrendPointDto>, modifier: Modifier
     }
 }
 
-// ============================================================================
-// Tab 1: Fabrics Inventory & Day-0 Opening Stock
-// ============================================================================
-
-@Composable
-private fun AdminFabricsTab(
-    fabrics: List<AdminFabricDto>,
-    isSubmitting: Boolean,
-    onCreate: (CreateFabricAdminRequest) -> Unit,
-    onCreateOpeningReadyMade: (CreateOpeningReadyMadeRequest) -> Unit,
-    onRestock: (String, RestockFabricAdminRequest) -> Unit,
-    onUpdateSalePrice: (String, Long, String) -> Unit
-) {
-    var search by remember { mutableStateOf("") }
-    var stockFilter by remember { mutableIntStateOf(0) } // 0=all, 1=low, 2=in stock
-    var showCreate by remember { mutableStateOf(false) }
-    var showOpeningRm by remember { mutableStateOf(false) }
-    var restockTarget by remember { mutableStateOf<AdminFabricDto?>(null) }
-    var priceTarget by remember { mutableStateOf<AdminFabricDto?>(null) }
-
-    val totalValueDzd = remember(fabrics) { fabrics.sumOf { it.inventoryValueDzd } }
-    val totalCm = remember(fabrics) { fabrics.sumOf { it.availableCm } }
-    val lowStockCount = remember(fabrics) { fabrics.count { it.isLowStock } }
-
-    val filtered = remember(fabrics, search, stockFilter) {
-        val q = search.trim()
-        fabrics.filter { fab ->
-            val matchQuery = q.isEmpty() || fab.name.contains(q, ignoreCase = true) ||
-                (fab.color?.contains(q, ignoreCase = true) == true)
-            val matchFilter = when (stockFilter) {
-                1 -> fab.isLowStock
-                2 -> fab.availableCm > 0L
-                else -> true
-            }
-            matchQuery && matchFilter
-        }
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        AdminHeroCard(accentColor = MyStoreColors.AdminEmerald) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("قيمة مخزون الأقمشة", color = MyStoreColors.AdminTextSecondary, style = MaterialTheme.typography.labelMedium)
-                    Text(
-                        AlgerianMoneyFormatter.formatDzd(totalValueDzd),
-                        color = MyStoreColors.AdminTextPrimary,
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Black
-                    )
-                    Text(
-                        "${formatCmAsMeters(totalCm)} • ${fabrics.size} نوع مسجل",
-                        color = MyStoreColors.AdminEmerald,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-                if (lowStockCount > 0) {
-                    AdminStatusPill(
-                        label = "$lowStockCount منخفض",
-                        color = MyStoreColors.AdminRose,
-                        icon = Icons.Rounded.WarningAmber
-                    )
-                } else {
-                    AdminIconBadge(icon = Icons.Rounded.Layers, tint = MyStoreColors.AdminEmerald, size = 46.dp, iconSize = 24.dp)
-                }
-            }
-        }
-
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            AdminPrimaryButton(
-                text = "قماش جديد",
-                icon = Icons.Rounded.Add,
-                onClick = { showCreate = true },
-                modifier = Modifier.weight(1f)
-            )
-            AdminSecondaryButton(
-                text = "جاهز افتتاحي",
-                icon = Icons.Rounded.Checkroom,
-                accent = MyStoreColors.AdminEmerald,
-                onClick = { showOpeningRm = true },
-                modifier = Modifier.weight(1f)
-            )
-        }
-
-        AdminSearchBar(
-            query = search,
-            onQueryChange = { search = it },
-            placeholder = "ابحث باسم القماش أو اللون..."
-        )
-
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AdminPillButton("الكل (${fabrics.size})", stockFilter == 0, { stockFilter = 0 })
-            AdminPillButton("مخزون منخفض ($lowStockCount)", stockFilter == 1, { stockFilter = 1 }, icon = Icons.Rounded.WarningAmber, accent = MyStoreColors.AdminRose)
-            AdminPillButton("متوفر", stockFilter == 2, { stockFilter = 2 }, accent = MyStoreColors.AdminEmerald)
-        }
-
-        if (filtered.isEmpty()) {
-            AdminEmptyState(
-                icon = Icons.Rounded.Inventory2,
-                title = "لا توجد أقمشة مطابقة",
-                subtitle = if (fabrics.isEmpty()) "ابدأ بإضافة أول نوع قماش مع سعر الشراء والبيع والكمية الافتتاحية." else "جرّب مسح نص البحث أو تغيير الفلتر.",
-                actionLabel = if (fabrics.isEmpty()) "إضافة قماش جديد" else null,
-                onAction = if (fabrics.isEmpty()) ({ showCreate = true }) else null
-            )
-        } else {
-            LazyColumn(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(bottom = 16.dp)
-            ) {
-                items(filtered, key = { it.id }) { fab ->
-                    val marginPerMeter = fab.salePricePerMeterDzd - fab.purchasePricePerMeterDzd
-                    val accent = if (fab.isLowStock) MyStoreColors.AdminRose else MyStoreColors.AdminEmerald
-                    AdminLuxuryCard(accentColor = accent) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            AdminIconBadge(icon = Icons.Rounded.Layers, tint = accent, size = 42.dp, iconSize = 21.dp)
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    fab.name,
-                                    color = MyStoreColors.AdminTextPrimary,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
-                                Text(
-                                    listOfNotNull(
-                                        fab.color?.takeIf { it.isNotBlank() },
-                                        "المتوفر: ${formatCmAsMeters(fab.availableCm)}"
-                                    ).joinToString(" • "),
-                                    color = MyStoreColors.AdminTextSecondary,
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                            }
-                            if (fab.isLowStock) {
-                                AdminStatusPill("منخفض", MyStoreColors.AdminRose, icon = Icons.Rounded.WarningAmber)
-                            } else if (!fab.isActive) {
-                                AdminStatusPill("معطّل", MyStoreColors.AdminTextMuted)
-                            } else {
-                                AdminStatusPill(
-                                    AlgerianMoneyFormatter.formatDzd(fab.inventoryValueDzd),
-                                    MyStoreColors.AdminEmerald
-                                )
-                            }
-                        }
-
-                        // 3-column pricing bar
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = MyStoreColors.AdminSurfaceSubtle,
-                            border = BorderStroke(1.dp, MyStoreColors.AdminHairline),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                HeroStatMini("شراء (MWAC)", "${AlgerianMoneyFormatter.formatDzd(fab.purchasePricePerMeterDzd)}/م", MyStoreColors.AdminSky, Modifier.weight(1f))
-                                HeroStatMini("سعر البيع", "${AlgerianMoneyFormatter.formatDzd(fab.salePricePerMeterDzd)}/م", MyStoreColors.AdminGold, Modifier.weight(1f))
-                                HeroStatMini(
-                                    "هامش المتر",
-                                    "${if (marginPerMeter >= 0) "+" else ""}${AlgerianMoneyFormatter.formatDzd(marginPerMeter)}",
-                                    if (marginPerMeter >= 0) MyStoreColors.AdminEmerald else MyStoreColors.AdminRose,
-                                    Modifier.weight(1f)
-                                )
-                            }
-                        }
-
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            AdminSecondaryButton(
-                                text = "تموين جديد",
-                                icon = Icons.Rounded.AddBox,
-                                accent = MyStoreColors.AdminEmerald,
-                                onClick = { restockTarget = fab },
-                                modifier = Modifier.weight(1f)
-                            )
-                            AdminSecondaryButton(
-                                text = "تعديل السعر",
-                                icon = Icons.Rounded.Sell,
-                                accent = MyStoreColors.AdminGold,
-                                onClick = { priceTarget = fab },
-                                modifier = Modifier.weight(1f)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    if (showOpeningRm) {
-        var title by remember { mutableStateOf("") }
-        var costStr by remember { mutableStateOf("") }
-        var qtyStr by remember { mutableStateOf("1") }
-        var sellStr by remember { mutableStateOf("") }
-        var sizeStr by remember { mutableStateOf("") }
-        val qty = qtyStr.toIntOrNull() ?: 0
-        AdminModalDialog(
-            title = "جرد أول يوم: عبايات جاهزة",
-            subtitle = "لا يخصم قماشاً ولا يُسجل ديناً على الخياطين",
-            icon = Icons.Rounded.Checkroom,
-            iconTint = MyStoreColors.AdminEmerald,
-            confirmColor = MyStoreColors.AdminEmerald,
-            confirmTextColor = Color(0xFF041D15),
-            confirmText = "حفظ الجرد",
-            confirmEnabled = !isSubmitting && title.trim().length >= 2 && (costStr.toLongOrNull() ?: 0L) > 0L && qty in 1..200,
-            onDismiss = { showOpeningRm = false },
-            onConfirm = {
-                onCreateOpeningReadyMade(
-                    CreateOpeningReadyMadeRequest(
-                        title = title.trim(),
-                        unitCostDzd = costStr.toLong(),
-                        quantity = qty,
-                        sizeLabel = sizeStr.trim().ifBlank { null },
-                        suggestedSalePriceDzd = sellStr.toLongOrNull()?.takeIf { it > 0L }
-                    )
-                )
-                showOpeningRm = false
-            }
-        ) {
-            OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("اسم / موديل العباية *") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
-            DzdAmountField(value = costStr, onValueChange = { costStr = it }, label = "التكلفة الحقيقية للقطعة (دج) *")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = qtyStr, onValueChange = { qtyStr = it.filter(Char::isDigit) }, label = { Text("الكمية *") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f))
-                OutlinedTextField(value = sizeStr, onValueChange = { sizeStr = it }, label = { Text("المقاس (اختياري)") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f))
-            }
-            DzdAmountField(value = sellStr, onValueChange = { sellStr = it }, label = "سعر البيع المقترح (اختياري)")
-        }
-    }
-
-    if (showCreate) {
-        var name by remember { mutableStateOf("") }
-        var color by remember { mutableStateOf("") }
-        var buyStr by remember { mutableStateOf("") }
-        var sellStr by remember { mutableStateOf("") }
-        var initMeters by remember { mutableStateOf("0") }
-        AdminModalDialog(
-            title = "إضافة نوع قماش جديد",
-            subtitle = "يمكنك إدخال الرصيد الافتتاحي بالأمتار مباشرة",
-            icon = Icons.Rounded.Layers,
-            confirmText = "حفظ القماش",
-            confirmEnabled = !isSubmitting && name.trim().length >= 2 && buyStr.toLongOrNull() != null && sellStr.toLongOrNull() != null,
-            onDismiss = { showCreate = false },
-            onConfirm = {
-                val cm = DzdMath.parseMetersToCm(initMeters)?.value?.toLong() ?: 0L
-                onCreate(
-                    CreateFabricAdminRequest(
-                        name = name.trim(),
-                        color = color.trim().ifBlank { null },
-                        purchasePricePerMeterDzd = buyStr.toLong(),
-                        salePricePerMeterDzd = sellStr.toLong(),
-                        initialAvailableCm = cm,
-                        payFromCashbox = false
-                    )
-                )
-                showCreate = false
-            }
-        ) {
-            OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("اسم القماش *") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = color, onValueChange = { color = it }, label = { Text("اللون (اختياري)") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
-            DzdAmountField(value = buyStr, onValueChange = { buyStr = it }, label = "سعر الشراء للمتر (دج) *")
-            DzdAmountField(value = sellStr, onValueChange = { sellStr = it }, label = "سعر البيع للمتر (دج) *")
-            OutlinedTextField(value = initMeters, onValueChange = { initMeters = it }, label = { Text("الرصيد الافتتاحي بالأمتار (مثال: 40)") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
-        }
-    }
-
-    restockTarget?.let { fab ->
-        var metersStr by remember { mutableStateOf("20") }
-        var cm by remember { mutableStateOf<Centimeters?>(Centimeters(2000)) }
-        var costStr by remember { mutableStateOf("") }
-        AdminModalDialog(
-            title = "تموين قماش: ${fab.name}",
-            subtitle = "يُحدّث متوسط التكلفة المرجح (MWAC) ويُخصم من الصندوق",
-            icon = Icons.Rounded.AddBox,
-            iconTint = MyStoreColors.AdminEmerald,
-            confirmColor = MyStoreColors.AdminEmerald,
-            confirmTextColor = Color(0xFF041D15),
-            confirmText = "تأكيد التموين",
-            confirmEnabled = !isSubmitting && cm != null && (costStr.toLongOrNull() ?: 0L) > 0L,
-            onDismiss = { restockTarget = null },
-            onConfirm = {
-                onRestock(fab.id, RestockFabricAdminRequest(cm!!.value, costStr.toLong()))
-                restockTarget = null
-            }
-        ) {
-            MetersInputField(value = metersStr, onValueChange = { r, c -> metersStr = r; cm = c }, label = "الكمية المشتراة بالأمتار")
-            DzdAmountField(value = costStr, onValueChange = { costStr = it }, label = "التكلفة الإجمالية المدفوعة من الصندوق")
-        }
-    }
-
-    priceTarget?.let { fab ->
-        var newSell by remember { mutableStateOf(fab.salePricePerMeterDzd.toString()) }
-        var reason by remember { mutableStateOf("تحديث سعر السوق") }
-        AdminModalDialog(
-            title = "تعديل سعر البيع: ${fab.name}",
-            subtitle = "لا يغيّر أرباح الطلبات السابقة (محمية بلقطة السعر)",
-            icon = Icons.Rounded.Sell,
-            confirmText = "حفظ السعر الجديد",
-            confirmEnabled = !isSubmitting && (newSell.toLongOrNull() ?: 0L) > 0L,
-            onDismiss = { priceTarget = null },
-            onConfirm = {
-                onUpdateSalePrice(fab.id, newSell.toLong(), reason.trim().ifBlank { "تحديث السعر" })
-                priceTarget = null
-            }
-        ) {
-            DzdAmountField(value = newSell, onValueChange = { newSell = it }, label = "سعر البيع الجديد للمتر (دج)")
-            OutlinedTextField(value = reason, onValueChange = { reason = it }, label = { Text("السبب") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
-        }
-    }
-}
+// Tab 1 (`AdminFabricsTab`) moved to AdminFabricsScreen.kt with Phase 13 Gamme & Approximate Rolls UI.
 
 // ============================================================================
 // Tab 3: Cashbox Vault & Quick Financial Actions
@@ -1208,6 +934,7 @@ private fun AdminCashboxTab(
     onOwnerInject: (Long, String) -> Unit,
     onPayoutTailor: (Long, String?, String?) -> Unit
 ) {
+    val pal = LocalAdminPalette.current
     var activeDialog by remember { mutableStateOf<String?>(null) } // "reconcile", "draw", "inject", "payout", "opening"
     var preselectedTailorId by remember { mutableStateOf<String?>(null) }
 
@@ -1219,7 +946,7 @@ private fun AdminCashboxTab(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         // Vault Hero Card
-        AdminHeroCard(accentColor = MyStoreColors.AdminSky) {
+        AdminHeroCard(accentColor = pal.sky) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1227,22 +954,22 @@ private fun AdminCashboxTab(
             ) {
                 AdminStatusPill(
                     label = "الخزينة الرئيسية (لاكاس)",
-                    color = MyStoreColors.AdminSky,
+                    color = pal.sky,
                     icon = Icons.Rounded.AccountBalance
                 )
-                AdminIconBadge(icon = Icons.Rounded.Savings, tint = MyStoreColors.AdminGold, size = 44.dp, iconSize = 22.dp)
+                AdminIconBadge(icon = Icons.Rounded.Savings, tint = pal.gold, size = 44.dp, iconSize = 22.dp)
             }
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("الرصيد الدفتري الحالي", color = MyStoreColors.AdminTextSecondary, style = MaterialTheme.typography.bodySmall)
+                Text("الرصيد الدفتري الحالي", color = pal.textSecondary, style = MaterialTheme.typography.bodySmall)
                 Text(
                     AlgerianMoneyFormatter.formatDzd(cashboxBalance),
-                    color = MyStoreColors.AdminTextPrimary,
+                    color = pal.textPrimary,
                     style = MaterialTheme.typography.headlineLarge,
                     fontWeight = FontWeight.Black
                 )
                 Text(
                     "≈ ${AlgerianMoneyFormatter.formatCentimeHint(cashboxBalance)}",
-                    color = MyStoreColors.AdminSky,
+                    color = pal.sky,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -1261,7 +988,7 @@ private fun AdminCashboxTab(
             title = "عمليات الصندوق السريعة",
             subtitle = "اختر العملية لفتح نافذتها المخصصة",
             icon = Icons.Rounded.Bolt,
-            accent = MyStoreColors.AdminGold
+            accent = pal.gold
         )
 
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
@@ -1269,7 +996,7 @@ private fun AdminCashboxTab(
                 title = "جرد يومي",
                 subtitle = "مطابقة المبلغ الفعلي",
                 icon = Icons.AutoMirrored.Rounded.FactCheck,
-                accent = MyStoreColors.AdminSky,
+                accent = pal.sky,
                 onClick = { activeDialog = "reconcile" },
                 modifier = Modifier.weight(1f)
             )
@@ -1277,7 +1004,7 @@ private fun AdminCashboxTab(
                 title = "سحب شخصي",
                 subtitle = "لا يؤثر على الربح",
                 icon = Icons.Rounded.NorthEast,
-                accent = MyStoreColors.AdminGold,
+                accent = pal.gold,
                 onClick = { activeDialog = "draw" },
                 modifier = Modifier.weight(1f)
             )
@@ -1287,7 +1014,7 @@ private fun AdminCashboxTab(
                 title = "ضخ رأس مال",
                 subtitle = "إيداع بالصندوق",
                 icon = Icons.Rounded.SouthWest,
-                accent = MyStoreColors.AdminEmerald,
+                accent = pal.emerald,
                 onClick = { activeDialog = "inject" },
                 modifier = Modifier.weight(1f)
             )
@@ -1295,7 +1022,7 @@ private fun AdminCashboxTab(
                 title = "صرف خياطة",
                 subtitle = "تسوية مستحقات خياط",
                 icon = Icons.Rounded.Payments,
-                accent = MyStoreColors.AdminViolet,
+                accent = pal.violet,
                 onClick = {
                     preselectedTailorId = tailors.firstOrNull { it.currentPayableDzd > 0L }?.tailorId
                     activeDialog = "payout"
@@ -1308,18 +1035,18 @@ private fun AdminCashboxTab(
         AdminSectionHeader(
             title = "أرصدة ومستحقات الخياطة",
             icon = Icons.Rounded.Engineering,
-            accent = MyStoreColors.AdminEmerald
+            accent = pal.emerald
         )
-        AdminLuxuryCard(accentColor = MyStoreColors.AdminEmerald) {
+        AdminLuxuryCard(accentColor = pal.emerald) {
             if (tailors.isEmpty()) {
                 Text(
                     "لا توجد مستحقات مسجلة حالياً.",
-                    color = MyStoreColors.AdminTextSecondary,
+                    color = pal.textSecondary,
                     style = MaterialTheme.typography.bodySmall
                 )
             } else {
                 tailors.forEachIndexed { idx, t ->
-                    if (idx > 0) HorizontalDivider(color = MyStoreColors.AdminHairline)
+                    if (idx > 0) HorizontalDivider(color = pal.hairline)
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -1327,14 +1054,14 @@ private fun AdminCashboxTab(
                     ) {
                         AdminAvatarBadge(
                             name = t.fullName,
-                            accent = if (t.currentPayableDzd > 0L) MyStoreColors.AdminEmerald else MyStoreColors.AdminTextSecondary,
+                            accent = if (t.currentPayableDzd > 0L) pal.emerald else pal.textSecondary,
                             size = 40.dp
                         )
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(t.fullName, color = MyStoreColors.AdminTextPrimary, fontWeight = FontWeight.Bold)
+                            Text(t.fullName, color = pal.textPrimary, fontWeight = FontWeight.Bold)
                             Text(
                                 "المتبقي له: ${AlgerianMoneyFormatter.formatDzd(t.currentPayableDzd)}",
-                                color = if (t.currentPayableDzd > 0L) MyStoreColors.AdminEmerald else MyStoreColors.AdminTextSecondary,
+                                color = if (t.currentPayableDzd > 0L) pal.emerald else pal.textSecondary,
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -1343,7 +1070,7 @@ private fun AdminCashboxTab(
                             AdminSecondaryButton(
                                 text = "صرف",
                                 icon = Icons.Rounded.Payments,
-                                accent = MyStoreColors.AdminEmerald,
+                                accent = pal.emerald,
                                 onClick = {
                                     preselectedTailorId = t.tailorId
                                     activeDialog = "payout"
@@ -1369,10 +1096,10 @@ private fun AdminCashboxTab(
             title = "جرد الصندوق اليومي",
             subtitle = "الرصيد الدفتري المتوقع: ${AlgerianMoneyFormatter.formatDzd(cashboxBalance)}",
             icon = Icons.AutoMirrored.Rounded.FactCheck,
-            iconTint = MyStoreColors.AdminSky,
+            iconTint = pal.sky,
             confirmText = "اعتماد الجرد",
-            confirmColor = MyStoreColors.AdminSky,
-            confirmTextColor = Color(0xFF071A30),
+            confirmColor = pal.sky,
+            confirmTextColor = pal.onSky,
             confirmEnabled = !isSubmitting && counted != null && !needsNote,
             onDismiss = { activeDialog = null },
             onConfirm = {
@@ -1383,9 +1110,9 @@ private fun AdminCashboxTab(
             DzdAmountField(value = countedStr, onValueChange = { countedStr = it }, label = "المبلغ النقدي الفعلي المجرود (دج)")
             if (variance != null) {
                 val (label, col, ic) = when {
-                    variance == 0L -> Triple("متطابق تماماً (0 دج فرق)", MyStoreColors.AdminEmerald, Icons.Rounded.Verified)
-                    variance > 0L -> Triple("فائض: +${AlgerianMoneyFormatter.formatDzd(variance)}", MyStoreColors.AdminGold, Icons.AutoMirrored.Rounded.TrendingUp)
-                    else -> Triple("عجز: -${AlgerianMoneyFormatter.formatDzd(-variance)}", MyStoreColors.AdminRose, Icons.Rounded.WarningAmber)
+                    variance == 0L -> Triple("متطابق تماماً (0 دج فرق)", pal.emerald, Icons.Rounded.Verified)
+                    variance > 0L -> Triple("فائض: +${AlgerianMoneyFormatter.formatDzd(variance)}", pal.gold, Icons.AutoMirrored.Rounded.TrendingUp)
+                    else -> Triple("عجز: -${AlgerianMoneyFormatter.formatDzd(-variance)}", pal.rose, Icons.Rounded.WarningAmber)
                 }
                 AdminStatusPill(label = label, color = col, icon = ic)
             }
@@ -1428,9 +1155,9 @@ private fun AdminCashboxTab(
             title = "ضخ رأس مال في الصندوق",
             subtitle = "يزيد السيولة دون تضخيم أرباح المبيعات",
             icon = Icons.Rounded.SouthWest,
-            iconTint = MyStoreColors.AdminEmerald,
-            confirmColor = MyStoreColors.AdminEmerald,
-            confirmTextColor = Color(0xFF041D15),
+            iconTint = pal.emerald,
+            confirmColor = pal.emerald,
+            confirmTextColor = pal.onEmerald,
             confirmText = "تأكيد الإيداع",
             confirmEnabled = !isSubmitting && (amt.toLongOrNull() ?: 0L) > 0L && reason.trim().length >= 3,
             onDismiss = { activeDialog = null },
@@ -1454,9 +1181,9 @@ private fun AdminCashboxTab(
             title = "صرف مستحقات خياطة",
             subtitle = chosen?.let { "${it.fullName} • المتبقي له ${AlgerianMoneyFormatter.formatDzd(it.currentPayableDzd)}" } ?: "اختر الحساب ثم أدخل المبلغ",
             icon = Icons.Rounded.Payments,
-            iconTint = MyStoreColors.AdminViolet,
-            confirmColor = MyStoreColors.AdminViolet,
-            confirmTextColor = Color(0xFF150E2C),
+            iconTint = pal.violet,
+            confirmColor = pal.violet,
+            confirmTextColor = pal.onViolet,
             confirmText = "تأكيد الصرف",
             confirmEnabled = !isSubmitting && (amt.toLongOrNull() ?: 0L) > 0L,
             onDismiss = { activeDialog = null },
@@ -1466,7 +1193,7 @@ private fun AdminCashboxTab(
             }
         ) {
             if (tailors.isNotEmpty()) {
-                Text("اختر الحساب / الخياط:", color = MyStoreColors.AdminTextSecondary, style = MaterialTheme.typography.labelMedium)
+                Text("اختر الحساب / الخياط:", color = pal.textSecondary, style = MaterialTheme.typography.labelMedium)
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1475,7 +1202,7 @@ private fun AdminCashboxTab(
                         AdminPillButton(
                             label = "${t.fullName} (${AlgerianMoneyFormatter.formatDzd(t.currentPayableDzd)})",
                             selected = selectedTid == t.tailorId,
-                            accent = MyStoreColors.AdminViolet,
+                            accent = pal.violet,
                             onClick = {
                                 selectedTid = t.tailorId
                                 if (t.currentPayableDzd > 0L) amt = t.currentPayableDzd.toString()
@@ -1521,10 +1248,13 @@ private fun AdminManagementTab(
     users: List<AdminUserDto>,
     auditLogs: List<AuditLogDto>,
     isSubmitting: Boolean,
+    adminTheme: AdminThemeStyle,
+    onSelectTheme: (AdminThemeStyle) -> Unit,
     onUpdateCut: (TailoringShareMode, Long?, Int?, Int?, Long?, Long?) -> Unit,
     onCreateUser: (String, String, String, UserRole) -> Unit,
     onToggleUser: (String, Boolean) -> Unit
 ) {
+    val pal = LocalAdminPalette.current
     var subTab by remember { mutableIntStateOf(0) }
     var showCreateUser by remember { mutableStateOf(false) }
 
@@ -1557,12 +1287,25 @@ private fun AdminManagementTab(
                     modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    AdminLuxuryCard(accentColor = MyStoreColors.AdminGold) {
+                    AdminLuxuryCard(accentColor = pal.gold) {
+                        AdminSectionHeader(
+                            title = "مظهر لوحة المدير (الثيم)",
+                            subtitle = adminTheme.subtitleAr,
+                            icon = Icons.Rounded.Palette,
+                            accent = pal.gold
+                        )
+                        AdminThemeSelectorRow(
+                            currentTheme = adminTheme,
+                            onSelectTheme = onSelectTheme
+                        )
+                    }
+
+                    AdminLuxuryCard(accentColor = pal.gold) {
                         AdminSectionHeader(
                             title = "حصة المحل المخفية (خياطة فقط)",
                             subtitle = "تُقتطع تلقائياً دون أن يراها العامل",
                             icon = Icons.Rounded.VisibilityOff,
-                            accent = MyStoreColors.AdminGold
+                            accent = pal.gold
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             AdminPillButton(
@@ -1593,12 +1336,12 @@ private fun AdminManagementTab(
                         }
                     }
 
-                    AdminLuxuryCard(accentColor = MyStoreColors.AdminSky) {
+                    AdminLuxuryCard(accentColor = pal.sky) {
                         AdminSectionHeader(
                             title = "سقوف حماية العامل",
                             subtitle = "اترك الخانة فارغة إذا لم ترد تحديد سقف",
                             icon = Icons.Rounded.Shield,
-                            accent = MyStoreColors.AdminSky
+                            accent = pal.sky
                         )
                         OutlinedTextField(
                             value = maxConcessionPct,
@@ -1647,8 +1390,8 @@ private fun AdminManagementTab(
                         contentPadding = PaddingValues(bottom = 16.dp)
                     ) {
                         items(users, key = { it.id }) { u ->
-                            val roleAccent = if (u.role == UserRole.ADMIN) MyStoreColors.AdminGold else MyStoreColors.AdminSky
-                            AdminLuxuryCard(accentColor = if (u.isActive) roleAccent else MyStoreColors.AdminRose) {
+                            val roleAccent = if (u.role == UserRole.ADMIN) pal.gold else pal.sky
+                            AdminLuxuryCard(accentColor = if (u.isActive) roleAccent else pal.rose) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -1656,20 +1399,20 @@ private fun AdminManagementTab(
                                 ) {
                                     AdminAvatarBadge(name = u.fullName, accent = roleAccent, size = 44.dp)
                                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Text(u.fullName, color = MyStoreColors.AdminTextPrimary, fontWeight = FontWeight.ExtraBold)
+                                        Text(u.fullName, color = pal.textPrimary, fontWeight = FontWeight.ExtraBold)
                                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                            Text("@${u.username}", color = MyStoreColors.AdminTextSecondary, style = MaterialTheme.typography.labelSmall)
+                                            Text("@${u.username}", color = pal.textSecondary, style = MaterialTheme.typography.labelSmall)
                                             AdminStatusPill(formatUserRoleAr(u.role), roleAccent)
                                             AdminStatusPill(
                                                 if (u.isActive) "نشط" else "موقوف",
-                                                if (u.isActive) MyStoreColors.AdminEmerald else MyStoreColors.AdminRose
+                                                if (u.isActive) pal.emerald else pal.rose
                                             )
                                         }
                                     }
                                     AdminSecondaryButton(
                                         text = if (u.isActive) "إيقاف" else "تفعيل",
                                         icon = if (u.isActive) Icons.Rounded.Block else Icons.Rounded.CheckCircle,
-                                        accent = if (u.isActive) MyStoreColors.AdminRose else MyStoreColors.AdminEmerald,
+                                        accent = if (u.isActive) pal.rose else pal.emerald,
                                         onClick = { onToggleUser(u.id, !u.isActive) }
                                     )
                                 }
@@ -1706,7 +1449,7 @@ private fun AdminManagementTab(
                                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(
                                             meta.labelAr,
-                                            color = MyStoreColors.AdminTextPrimary,
+                                            color = pal.textPrimary,
                                             style = MaterialTheme.typography.bodyMedium,
                                             fontWeight = FontWeight.Bold
                                         )
@@ -1715,7 +1458,7 @@ private fun AdminManagementTab(
                                                 add(log.actorName ?: "النظام")
                                                 log.reason?.takeIf { it.isNotBlank() }?.let { add(it) }
                                             }.joinToString(" • "),
-                                            color = MyStoreColors.AdminTextSecondary,
+                                            color = pal.textSecondary,
                                             style = MaterialTheme.typography.labelSmall,
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis
@@ -1723,7 +1466,7 @@ private fun AdminManagementTab(
                                     }
                                     Text(
                                         log.createdAt.take(10),
-                                        color = MyStoreColors.AdminTextMuted,
+                                        color = pal.textMuted,
                                         style = MaterialTheme.typography.labelSmall
                                     )
                                 }
@@ -1774,7 +1517,7 @@ private fun AdminManagementTab(
                     selected = newRole == UserRole.WORKER,
                     onClick = { newRole = UserRole.WORKER },
                     icon = Icons.Rounded.Badge,
-                    accent = MyStoreColors.AdminSky,
+                    accent = pal.sky,
                     modifier = Modifier.weight(1f)
                 )
                 AdminPillButton(
@@ -1782,7 +1525,7 @@ private fun AdminManagementTab(
                     selected = newRole == UserRole.ADMIN,
                     onClick = { newRole = UserRole.ADMIN },
                     icon = Icons.Rounded.AdminPanelSettings,
-                    accent = MyStoreColors.AdminGold,
+                    accent = pal.gold,
                     modifier = Modifier.weight(1f)
                 )
             }

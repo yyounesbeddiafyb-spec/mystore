@@ -55,6 +55,8 @@ pub struct AuthUserProfile {
 pub struct CreateFabricRequest {
     pub sku: Option<String>,
     pub name: String,
+    #[serde(default)]
+    pub fabric_group: Option<String>,
     pub color: Option<String>,
     pub supplier_note: Option<String>,
     pub purchase_price_per_meter_dzd: NonNegativeDzd,
@@ -67,17 +69,25 @@ pub struct CreateFabricRequest {
     /// otherwise credits Owner Capital (3000) as opening inventory.
     #[serde(default)]
     pub pay_from_cashbox: bool,
+    /// Marks pre-cut Day-0 opening rolls as estimated so later physical adjustments
+    /// settle against 3000 OWNER_CAPITAL without distorting True Net Profit.
+    #[serde(default)]
+    pub is_estimated_stock: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct UpdateFabricRequest {
     pub name: Option<String>,
+    #[serde(default)]
+    pub fabric_group: Option<String>,
     pub color: Option<String>,
     pub supplier_note: Option<String>,
     pub sale_price_per_meter_dzd: Option<NonNegativeDzd>,
     /// Only allowed when `available_cm == 0`! Otherwise returns 422 (use `/revalue` or `/restock`).
     pub purchase_price_per_meter_dzd: Option<NonNegativeDzd>,
     pub low_stock_threshold_cm: Option<StockCentimeters>,
+    #[serde(default)]
+    pub is_estimated_stock: Option<bool>,
     pub is_active: Option<bool>,
     pub reason: Option<String>,
 }
@@ -94,6 +104,51 @@ pub struct RestockFabricRequest {
 pub struct RevalueFabricRequest {
     pub new_inventory_value_dzd: NonNegativeDzd,
     pub reason: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct GammeColorInput {
+    pub color: String,
+    #[serde(default)]
+    pub initial_available_cm: StockCentimeters,
+    #[serde(default)]
+    pub low_stock_threshold_cm: Option<StockCentimeters>,
+    pub sku: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct CreateFabricGammeRequest {
+    pub gamme_name: String,
+    pub supplier_note: Option<String>,
+    pub purchase_price_per_meter_dzd: NonNegativeDzd,
+    pub sale_price_per_meter_dzd: NonNegativeDzd,
+    #[serde(default)]
+    pub pay_from_cashbox: bool,
+    #[serde(default)]
+    pub is_estimated_stock: bool,
+    pub colors: Vec<GammeColorInput>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct GammeRestockLineInput {
+    pub fabric_id: Uuid,
+    pub added_cm: PositiveCm,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct RestockFabricGammeRequest {
+    pub items: Vec<GammeRestockLineInput>,
+    pub total_cost_dzd: PositiveDzd,
+    pub supplier_name: Option<String>,
+    pub notes: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct AdjustFabricStockRequest {
+    pub actual_available_cm: StockCentimeters,
+    #[serde(default)]
+    pub mark_as_exact: bool,
+    pub reason: Option<String>,
 }
 
 // ============================================================================

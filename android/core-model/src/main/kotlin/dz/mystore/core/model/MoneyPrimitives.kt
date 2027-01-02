@@ -108,6 +108,42 @@ object DzdMath {
         if (totalCm <= 0L || totalCm > Int.MAX_VALUE.toLong()) return null
         return Centimeters(totalCm.toInt())
     }
+
+    /**
+     * Parses a user-entered meters string that may be zero (e.g., "0", "2.5", "12,75")
+     * directly into exact [StockCentimeters] using ONLY string/integer math — zero floats!
+     */
+    fun parseNonNegativeMetersToCm(rawInput: String): StockCentimeters? {
+        val normalized = rawInput.trim().replace(',', '.')
+        if (normalized.isEmpty()) return null
+        val parts = normalized.split('.')
+        if (parts.size > 2) return null
+
+        val wholePart = parts[0]
+        if (wholePart.isNotEmpty() && !wholePart.all { it.isDigit() }) return null
+        val meters = if (wholePart.isEmpty()) 0L else wholePart.toLongOrNull() ?: return null
+
+        val fracCm = if (parts.size == 2) {
+            val frac = parts[1]
+            if (frac.length > 2 || !frac.all { it.isDigit() }) return null
+            when (frac.length) {
+                0 -> 0L
+                1 -> (frac.toLongOrNull() ?: return null) * 10L
+                2 -> frac.toLongOrNull() ?: return null
+                else -> return null
+            }
+        } else {
+            0L
+        }
+
+        val totalCm = try {
+            Math.addExact(Math.multiplyExact(meters, 100L), fracCm)
+        } catch (_: ArithmeticException) {
+            return null
+        }
+        if (totalCm < 0L) return null
+        return StockCentimeters(totalCm)
+    }
 }
 
 fun formatCmAsMeters(cm: Long): String {

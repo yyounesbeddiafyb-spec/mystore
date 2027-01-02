@@ -117,3 +117,19 @@ enum class AtelierWorkCategory(val labelAr: String) {
     @SerialName("BRICOLE") BRICOLE("بريكول وتعديلات"),
     @SerialName("READY_MADE") READY_MADE("عبايات جاهزة")
 }
+
+@Serializable
+enum class AdminThemeStyle(
+    val storageKey: String,
+    val labelAr: String,
+    val subtitleAr: String
+) {
+    @SerialName("PEARL_WHITE") PEARL_WHITE("PEARL_WHITE", "الأبيض اللؤلؤي", "مريح ونقي للنهار"),
+    @SerialName("ROYAL_OBSIDIAN") ROYAL_OBSIDIAN("ROYAL_OBSIDIAN", "الكحلي الملكي", "فاخر بلمسة ذهبية"),
+    @SerialName("ATELIER_EMERALD") ATELIER_EMERALD("ATELIER_EMERALD", "الزمردي الفاخر", "هوية أتيليه الفاخر");
+
+    companion object {
+        fun fromStorageKey(raw: String?): AdminThemeStyle =
+            entries.firstOrNull { it.storageKey == raw } ?: PEARL_WHITE
+    }
+}

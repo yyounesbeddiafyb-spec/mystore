@@ -12,6 +12,7 @@ import com.google.crypto.tink.KeyTemplates
 import com.google.crypto.tink.RegistryConfiguration
 import com.google.crypto.tink.aead.AeadConfig
 import com.google.crypto.tink.integration.android.AndroidKeysetManager
+import dz.mystore.core.model.AdminThemeStyle
 import dz.mystore.core.model.UserRole
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -43,6 +44,7 @@ class SecureSessionStore(private val context: Context) {
     private val json = Json { ignoreUnknownKeys = true }
     private val sessionKey = stringPreferencesKey("encrypted_session_v1")
     private val serverUrlKey = stringPreferencesKey("server_base_url_v1")
+    private val adminThemeKey = stringPreferencesKey("admin_theme_style_v1")
     private val aad = "mystore_session_aad_v1".toByteArray(Charsets.UTF_8)
 
     private val aead: Aead by lazy {
@@ -63,6 +65,14 @@ class SecureSessionStore(private val context: Context) {
             val plain = aead.decrypt(cipherBytes, aad).toString(Charsets.UTF_8)
             json.decodeFromString<UserSession>(plain)
         }.getOrNull()
+    }
+
+    val adminThemeFlow: Flow<AdminThemeStyle> = context.sessionDataStore.data.map { prefs ->
+        AdminThemeStyle.fromStorageKey(prefs[adminThemeKey])
+    }
+
+    suspend fun saveAdminTheme(theme: AdminThemeStyle) {
+        context.sessionDataStore.edit { it[adminThemeKey] = theme.storageKey }
     }
 
     suspend fun getSession(): UserSession? = sessionFlow.first()

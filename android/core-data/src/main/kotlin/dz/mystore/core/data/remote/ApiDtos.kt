@@ -61,6 +61,7 @@ data class WorkerFabricDto(
     val id: String,
     val sku: String? = null,
     val name: String,
+    @SerialName("fabric_group") val fabricGroup: String? = null,
     val color: String? = null,
     @SerialName("sale_price_per_meter_dzd") val salePricePerMeterDzd: Long,
     @SerialName("available_cm") val availableCm: Long,
@@ -387,23 +388,67 @@ data class AdminFabricDto(
     val id: String,
     val sku: String? = null,
     val name: String,
+    @SerialName("fabric_group") val fabricGroup: String? = null,
     val color: String? = null,
     @SerialName("purchase_price_per_meter_dzd") val purchasePricePerMeterDzd: Long,
     @SerialName("sale_price_per_meter_dzd") val salePricePerMeterDzd: Long,
     @SerialName("available_cm") val availableCm: Long,
     @SerialName("inventory_value_dzd") val inventoryValueDzd: Long,
     @SerialName("is_low_stock") val isLowStock: Boolean,
+    @SerialName("is_estimated_stock") val isEstimatedStock: Boolean = false,
     @SerialName("is_active") val isActive: Boolean
 )
 
 @Serializable
 data class CreateFabricAdminRequest(
     val name: String,
+    @SerialName("fabric_group") val fabricGroup: String? = null,
     val color: String? = null,
     @SerialName("purchase_price_per_meter_dzd") val purchasePricePerMeterDzd: Long,
     @SerialName("sale_price_per_meter_dzd") val salePricePerMeterDzd: Long,
     @SerialName("initial_available_cm") val initialAvailableCm: Long = 0,
-    @SerialName("pay_from_cashbox") val payFromCashbox: Boolean = false
+    @SerialName("pay_from_cashbox") val payFromCashbox: Boolean = false,
+    @SerialName("is_estimated_stock") val isEstimatedStock: Boolean = false
+)
+
+@Serializable
+data class GammeColorInputDto(
+    val color: String,
+    @SerialName("initial_available_cm") val initialAvailableCm: Long = 0,
+    @SerialName("low_stock_threshold_cm") val lowStockThresholdCm: Long? = null,
+    val sku: String? = null
+)
+
+@Serializable
+data class CreateFabricGammeAdminRequest(
+    @SerialName("gamme_name") val gammeName: String,
+    @SerialName("supplier_note") val supplierNote: String? = null,
+    @SerialName("purchase_price_per_meter_dzd") val purchasePricePerMeterDzd: Long,
+    @SerialName("sale_price_per_meter_dzd") val salePricePerMeterDzd: Long,
+    @SerialName("pay_from_cashbox") val payFromCashbox: Boolean = false,
+    @SerialName("is_estimated_stock") val isEstimatedStock: Boolean = false,
+    val colors: List<GammeColorInputDto>
+)
+
+@Serializable
+data class GammeRestockLineInputDto(
+    @SerialName("fabric_id") val fabricId: String,
+    @SerialName("added_cm") val addedCm: Int
+)
+
+@Serializable
+data class RestockFabricGammeAdminRequest(
+    val items: List<GammeRestockLineInputDto>,
+    @SerialName("total_cost_dzd") val totalCostDzd: Long,
+    @SerialName("supplier_name") val supplierName: String? = null,
+    val notes: String? = null
+)
+
+@Serializable
+data class AdjustFabricStockAdminRequest(
+    @SerialName("actual_available_cm") val actualAvailableCm: Long,
+    @SerialName("mark_as_exact") val markAsExact: Boolean = false,
+    val reason: String? = null
 )
 
 @Serializable
@@ -415,7 +460,9 @@ data class RestockFabricAdminRequest(
 
 @Serializable
 data class UpdateFabricAdminRequest(
+    @SerialName("fabric_group") val fabricGroup: String? = null,
     @SerialName("sale_price_per_meter_dzd") val salePricePerMeterDzd: Long? = null,
+    @SerialName("is_estimated_stock") val isEstimatedStock: Boolean? = null,
     @SerialName("is_active") val isActive: Boolean? = null,
     val reason: String? = null
 )

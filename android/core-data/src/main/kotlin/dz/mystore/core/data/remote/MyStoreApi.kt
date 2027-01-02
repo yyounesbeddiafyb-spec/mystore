@@ -190,11 +190,30 @@ interface MyStoreApi {
         @Body req: CreateFabricAdminRequest
     ): Response<AdminFabricDto>
 
+    @POST("api/v1/admin/fabrics/gamme")
+    suspend fun createAdminFabricGamme(
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body req: CreateFabricGammeAdminRequest
+    ): Response<List<AdminFabricDto>>
+
+    @POST("api/v1/admin/fabrics/gamme/restock")
+    suspend fun restockAdminFabricGamme(
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body req: RestockFabricGammeAdminRequest
+    ): Response<List<AdminFabricDto>>
+
     @POST("api/v1/admin/fabrics/{id}/restock")
     suspend fun restockAdminFabric(
         @Path("id") fabricId: String,
         @Header("Idempotency-Key") idempotencyKey: String,
         @Body req: RestockFabricAdminRequest
+    ): Response<AdminFabricDto>
+
+    @POST("api/v1/admin/fabrics/{id}/adjust-stock")
+    suspend fun adjustAdminFabricStock(
+        @Path("id") fabricId: String,
+        @Header("Idempotency-Key") idempotencyKey: String,
+        @Body req: AdjustFabricStockAdminRequest
     ): Response<AdminFabricDto>
 
     @PATCH("api/v1/admin/fabrics/{id}")
