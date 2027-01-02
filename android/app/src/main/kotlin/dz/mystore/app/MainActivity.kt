@@ -1,7 +1,6 @@
 package dz.mystore.app
 
 import android.os.Bundle
-import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -84,19 +83,6 @@ class MainActivity : ComponentActivity() {
                         SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
                     }
                 )
-            }
-
-            // Shared-Phone Security (ATK-09): enable FLAG_SECURE whenever an Admin is signed in
-            // to block Android Recents screenshots of profits/cashbox!
-            LaunchedEffect(session?.role) {
-                if (session?.role == UserRole.ADMIN) {
-                    window.setFlags(
-                        WindowManager.LayoutParams.FLAG_SECURE,
-                        WindowManager.LayoutParams.FLAG_SECURE
-                    )
-                } else {
-                    window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                }
             }
 
             LaunchedEffect(Unit) {
