@@ -52,7 +52,7 @@ private data class AdminNavItem(
 private val ADMIN_NAV_ITEMS = listOf(
     AdminNavItem("الأرباح", "لوحة الأرباح", Icons.Rounded.Insights),
     AdminNavItem("المخزون", "مخزون الأقمشة", Icons.Rounded.Inventory2),
-    AdminNavItem("الورشة", "ورشة الخياطة والجاهز", Icons.Rounded.ContentCut),
+    AdminNavItem("الورشة", "الورشة والجاهز", Icons.Rounded.ContentCut),
     AdminNavItem("الصندوق", "الصندوق والسيولة", Icons.Rounded.AccountBalanceWallet),
     AdminNavItem("الإدارة", "الإعدادات والفريق", Icons.Rounded.AdminPanelSettings)
 )
@@ -276,25 +276,26 @@ private fun AdminExecutiveHeader(
     onLogout: () -> Unit
 ) {
     val pal = LocalAdminPalette.current
+    var menuExpanded by remember { mutableStateOf(false) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .statusBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             // Gold-ringed Elfakher brand mark
             Surface(
                 shape = CircleShape,
                 color = pal.surfaceElevated,
                 border = BorderStroke(1.5.dp, pal.gold.copy(alpha = 0.72f)),
-                modifier = Modifier.size(44.dp)
+                modifier = Modifier.size(40.dp)
             ) {
-                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(4.dp)) {
+                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(3.dp)) {
                     if (logoResId != null) {
                         Image(
                             painter = painterResource(id = logoResId),
@@ -306,7 +307,7 @@ private fun AdminExecutiveHeader(
                             Icons.Rounded.Diamond,
                             contentDescription = "الفاخر",
                             tint = pal.gold,
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
@@ -341,15 +342,15 @@ private fun AdminExecutiveHeader(
                     .clickable(onClick = onSwitchToWorkerOps)
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Icon(
                         Icons.Rounded.Storefront,
                         contentDescription = null,
                         tint = pal.gold,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(15.dp)
                     )
                     Text(
                         text = "البيع",
@@ -365,7 +366,7 @@ private fun AdminExecutiveHeader(
                 color = pal.goldSoft,
                 border = BorderStroke(1.dp, pal.gold.copy(alpha = 0.42f)),
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(34.dp)
                     .clip(CircleShape)
                     .clickable(onClick = onOpenThemePicker)
             ) {
@@ -374,45 +375,76 @@ private fun AdminExecutiveHeader(
                         Icons.Rounded.Palette,
                         contentDescription = "تغيير الثيم",
                         tint = pal.gold,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(17.dp)
                     )
                 }
             }
 
-            Surface(
-                shape = CircleShape,
-                color = pal.surfaceElevated,
-                border = BorderStroke(1.dp, pal.hairline),
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .clickable(enabled = !isRefreshing, onClick = onRefresh)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        Icons.Rounded.Refresh,
-                        contentDescription = "تحديث",
-                        tint = pal.textPrimary,
-                        modifier = Modifier.size(18.dp)
-                    )
+            Box {
+                Surface(
+                    shape = CircleShape,
+                    color = pal.surfaceElevated,
+                    border = BorderStroke(1.dp, pal.hairline),
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .clickable { menuExpanded = true }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.Rounded.MoreVert,
+                            contentDescription = "المزيد",
+                            tint = pal.textPrimary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
-            }
-
-            Surface(
-                shape = CircleShape,
-                color = pal.roseSoft,
-                border = BorderStroke(1.dp, pal.rose.copy(alpha = 0.32f)),
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onLogout)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        Icons.AutoMirrored.Rounded.Logout,
-                        contentDescription = "خروج",
-                        tint = pal.rose,
-                        modifier = Modifier.size(18.dp)
+                DropdownMenu(
+                    expanded = menuExpanded,
+                    onDismissRequest = { menuExpanded = false },
+                    containerColor = pal.surfaceElevated
+                ) {
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                "تحديث البيانات",
+                                color = if (isRefreshing) pal.textMuted else pal.textPrimary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                Icons.Rounded.Refresh,
+                                contentDescription = null,
+                                tint = if (isRefreshing) pal.textMuted else pal.sky
+                            )
+                        },
+                        enabled = !isRefreshing,
+                        onClick = {
+                            menuExpanded = false
+                            onRefresh()
+                        }
+                    )
+                    HorizontalDivider(color = pal.hairline)
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                "تسجيل الخروج",
+                                color = pal.rose,
+                                fontWeight = FontWeight.Bold
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                Icons.AutoMirrored.Rounded.Logout,
+                                contentDescription = null,
+                                tint = pal.rose
+                            )
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            onLogout()
+                        }
                     )
                 }
             }
@@ -666,14 +698,14 @@ private fun AdminDashboardTab(
             icon = Icons.Rounded.AccountBalanceWallet,
             accent = pal.sky
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
             AdminKpiCard(
                 title = "رصيد الصندوق (لاكاس)",
                 value = AlgerianMoneyFormatter.formatDzd(dash.cashboxBalanceDzd),
                 subtitle = "≈ ${AlgerianMoneyFormatter.formatCentimeHint(dash.cashboxBalanceDzd)}",
                 icon = Icons.Rounded.Savings,
                 accent = pal.sky,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).fillMaxHeight()
             )
             AdminKpiCard(
                 title = "داخل الفترة",
@@ -681,7 +713,7 @@ private fun AdminDashboardTab(
                 subtitle = "خارج: -${AlgerianMoneyFormatter.formatDzd(dash.periodCashOutDzd)}",
                 icon = Icons.Rounded.SwapVert,
                 accent = pal.emerald,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).fillMaxHeight()
             )
         }
 
@@ -691,14 +723,14 @@ private fun AdminDashboardTab(
             icon = Icons.Rounded.Inventory2,
             accent = pal.gold
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
             AdminKpiCard(
                 title = "مخزون القماش",
                 value = AlgerianMoneyFormatter.formatDzd(dash.fabricInventoryValueDzd),
                 subtitle = "متبقٍ: ${formatCmAsMeters(dash.fabricRemainingCm)}",
                 icon = Icons.Rounded.Layers,
                 accent = pal.emerald,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).fillMaxHeight()
             )
             AdminKpiCard(
                 title = "العبايات الجاهزة",
@@ -706,17 +738,17 @@ private fun AdminDashboardTab(
                 subtitle = "${dash.readyMadeInStockCount} قطعة متوفرة",
                 icon = Icons.Rounded.Checkroom,
                 accent = pal.gold,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).fillMaxHeight()
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
             AdminKpiCard(
                 title = "قماش قيد التفصيل",
                 value = AlgerianMoneyFormatter.formatDzd(dash.wipFabricValueDzd),
                 subtitle = "مستهلك الفترة: ${formatCmAsMeters(dash.periodFabricConsumedCm)}",
                 icon = Icons.Rounded.ContentCut,
                 accent = pal.sky,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).fillMaxHeight()
             )
             AdminKpiCard(
                 title = "بالورشة (دفعات الجاهز)",
@@ -724,7 +756,7 @@ private fun AdminDashboardTab(
                 subtitle = "حساب قيد الإنتاج",
                 icon = Icons.Rounded.PrecisionManufacturing,
                 accent = pal.violet,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).fillMaxHeight()
             )
         }
 
@@ -734,29 +766,29 @@ private fun AdminDashboardTab(
             icon = Icons.Rounded.Balance,
             accent = pal.rose
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
             AdminKpiCard(
                 title = "ديون الزبائن (كريدي)",
                 value = AlgerianMoneyFormatter.formatDzd(dash.openCustomerDebtsDzd),
                 icon = Icons.Rounded.CreditScore,
                 accent = pal.rose,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).fillMaxHeight()
             )
             AdminKpiCard(
                 title = "العربونات المفتوحة",
                 value = AlgerianMoneyFormatter.formatDzd(dash.openDepositsLiabilityDzd),
                 icon = Icons.Rounded.BookmarkAdded,
                 accent = pal.gold,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).fillMaxHeight()
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
             AdminKpiCard(
                 title = "مستحقات الخياطة",
                 value = AlgerianMoneyFormatter.formatDzd(dash.tailorPayableLiabilityDzd),
                 icon = Icons.Rounded.Engineering,
                 accent = pal.sky,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).fillMaxHeight()
             )
             AdminKpiCard(
                 title = "سحوبات المدراء",
@@ -764,7 +796,7 @@ private fun AdminDashboardTab(
                 subtitle = "لا تؤثر على الربح",
                 icon = Icons.Rounded.NorthEast,
                 accent = pal.violet,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).fillMaxHeight()
             )
         }
 
@@ -860,8 +892,11 @@ private fun DailyTrendChart(points: List<DailyTrendPointDto>, modifier: Modifier
     val visible = points.takeLast(10)
     val maxVal = visible.maxOf { maxOf(it.cashInDzd, it.cashOutDzd, abs(it.netProfitDzd), 1L) }
 
+    val hasActivity = visible.any { it.cashInDzd > 0L || it.cashOutDzd > 0L || it.netProfitDzd != 0L }
+
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Canvas(modifier = Modifier.fillMaxWidth().weight(1f)) {
+        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
             val gridLines = 4
             for (i in 0..gridLines) {
                 val y = size.height * (i.toFloat() / gridLines.toFloat())
@@ -900,6 +935,22 @@ private fun DailyTrendChart(points: List<DailyTrendPointDto>, modifier: Modifier
                     size = Size(barWidth, hProf),
                     cornerRadius = CornerRadius(6f, 6f)
                 )
+            }
+            }
+            if (!hasActivity) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = pal.surfaceSubtle,
+                    border = BorderStroke(1.dp, pal.hairline),
+                    modifier = Modifier.align(Alignment.Center)
+                ) {
+                    Text(
+                        text = "لا توجد حركات مالية مسجلة خلال هذه الأيام بعد",
+                        color = pal.textMuted,
+                        style = MaterialTheme.typography.labelMedium,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
             }
         }
         Row(modifier = Modifier.fillMaxWidth()) {
@@ -991,14 +1042,14 @@ private fun AdminCashboxTab(
             accent = pal.gold
         )
 
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
             AdminQuickActionTile(
                 title = "جرد يومي",
                 subtitle = "مطابقة المبلغ الفعلي",
                 icon = Icons.AutoMirrored.Rounded.FactCheck,
                 accent = pal.sky,
                 onClick = { activeDialog = "reconcile" },
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).fillMaxHeight()
             )
             AdminQuickActionTile(
                 title = "سحب شخصي",
@@ -1006,17 +1057,17 @@ private fun AdminCashboxTab(
                 icon = Icons.Rounded.NorthEast,
                 accent = pal.gold,
                 onClick = { activeDialog = "draw" },
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).fillMaxHeight()
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
             AdminQuickActionTile(
                 title = "ضخ رأس مال",
                 subtitle = "إيداع بالصندوق",
                 icon = Icons.Rounded.SouthWest,
                 accent = pal.emerald,
                 onClick = { activeDialog = "inject" },
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).fillMaxHeight()
             )
             AdminQuickActionTile(
                 title = "صرف خياطة",
@@ -1027,7 +1078,7 @@ private fun AdminCashboxTab(
                     preselectedTailorId = tailors.firstOrNull { it.currentPayableDzd > 0L }?.tailorId
                     activeDialog = "payout"
                 },
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).fillMaxHeight()
             )
         }
 

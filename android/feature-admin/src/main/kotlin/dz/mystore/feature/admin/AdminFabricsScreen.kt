@@ -49,10 +49,38 @@ private val ALGERIAN_COLOR_PRESETS = listOf(
     ColorPreset("أخضر ملكي", Color(0xFF0F6354))
 )
 
+private fun normalizeArabicForMatch(raw: String): String = raw
+    .trim()
+    .lowercase()
+    .replace('أ', 'ا')
+    .replace('إ', 'ا')
+    .replace('آ', 'ا')
+    .replace('ة', 'ه')
+
+private val EXTRA_COLOR_SWATCHES = listOf(
+    "احمر" to Color(0xFFDC2626),
+    "أحمر" to Color(0xFFDC2626),
+    "قرمزي" to Color(0xFFBE123C),
+    "ازرق" to Color(0xFF2563EB),
+    "أزرق" to Color(0xFF2563EB),
+    "سماوي" to Color(0xFF0EA5E9),
+    "اصفر" to Color(0xFFEAB308),
+    "أصفر" to Color(0xFFEAB308),
+    "اخضر" to Color(0xFF0F6354),
+    "أخضر" to Color(0xFF0F6354),
+    "بنفسجي" to Color(0xFF7C3AED),
+    "موف" to Color(0xFF7C3AED),
+    "برتقالي" to Color(0xFFEA580C),
+    "ذهبي" to Color(0xFFCA8A04),
+    "فضي" to Color(0xFF94A3B8)
+)
+
 private fun resolveColorSwatch(label: String?, fallback: Color): Color {
-    val clean = label?.trim().orEmpty()
-    if (clean.isEmpty()) return fallback
-    return ALGERIAN_COLOR_PRESETS.firstOrNull { clean.contains(it.name) }?.swatch ?: fallback
+    val norm = normalizeArabicForMatch(label.orEmpty())
+    if (norm.isEmpty()) return fallback
+    ALGERIAN_COLOR_PRESETS.firstOrNull { norm.contains(normalizeArabicForMatch(it.name)) }?.let { return it.swatch }
+    EXTRA_COLOR_SWATCHES.firstOrNull { norm.contains(normalizeArabicForMatch(it.first)) }?.let { return it.second }
+    return fallback
 }
 
 private fun exactCostDzd(cm: Long, pricePerMeterDzd: Long): Long {
@@ -196,7 +224,7 @@ fun AdminFabricsTab(
                 text = "غاما ألوان",
                 icon = Icons.Rounded.Palette,
                 onClick = { showCreateGamme = true },
-                modifier = Modifier.weight(1.25f)
+                modifier = Modifier.weight(1.2f).height(46.dp)
             )
             AdminSecondaryButton(
                 text = "قماش فردي",
@@ -208,14 +236,14 @@ fun AdminFabricsTab(
                     prefillSellPrice = ""
                     showCreateSingle = true
                 },
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).height(46.dp)
             )
             AdminSecondaryButton(
                 text = "جاهز",
                 icon = Icons.Rounded.Checkroom,
                 accent = pal.violet,
                 onClick = { showOpeningRm = true },
-                modifier = Modifier.weight(0.85f)
+                modifier = Modifier.weight(0.85f).height(46.dp)
             )
         }
 
@@ -615,7 +643,7 @@ private fun AdminFabricItemCard(
             AdminSecondaryButton(
                 text = "السعر",
                 icon = Icons.Rounded.Sell,
-                accent = pal.textPrimary,
+                accent = pal.gold,
                 onClick = onEditPrice,
                 modifier = Modifier.weight(0.85f)
             )

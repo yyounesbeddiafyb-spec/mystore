@@ -57,22 +57,40 @@ fun AdminLuxuryCard(
             listOf(p.hairline, p.hairline.copy(alpha = if (p.isDark) 0.65f else 0.90f))
         )
     }
-    val clickMod = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
-
-    Surface(
-        shape = shape,
-        color = Color.Transparent,
-        border = BorderStroke(1.dp, borderBrush),
-        shadowElevation = p.cardElevation,
-        modifier = modifier
-            .clip(shape)
-            .background(Brush.verticalGradient(listOf(p.surfaceTop, p.surface)))
-            .then(clickMod)
-    ) {
+    val innerContent: @Composable () -> Unit = {
+        val bgMod = if (p.isDark) {
+            Modifier.background(Brush.verticalGradient(listOf(p.surfaceTop, p.surface)))
+        } else {
+            Modifier
+        }
         Column(
-            modifier = Modifier.padding(contentPadding),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(bgMod)
+                .padding(contentPadding),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             content = content
+        )
+    }
+
+    if (onClick != null) {
+        Surface(
+            onClick = onClick,
+            shape = shape,
+            color = p.surface,
+            border = BorderStroke(1.dp, borderBrush),
+            shadowElevation = p.cardElevation,
+            modifier = modifier,
+            content = innerContent
+        )
+    } else {
+        Surface(
+            shape = shape,
+            color = p.surface,
+            border = BorderStroke(1.dp, borderBrush),
+            shadowElevation = p.cardElevation,
+            modifier = modifier,
+            content = innerContent
         )
     }
 }
@@ -89,13 +107,22 @@ fun AdminHeroCard(
     val shape = RoundedCornerShape(26.dp)
     Surface(
         shape = shape,
-        color = Color.Transparent,
-        shadowElevation = if (p.isDark) 0.dp else 4.dp,
+        color = p.heroTop,
+        border = BorderStroke(
+            1.dp,
+            Brush.linearGradient(
+                listOf(
+                    effAccent.copy(alpha = if (p.isDark) 0.48f else 0.44f),
+                    p.hairline
+                )
+            )
+        ),
+        shadowElevation = if (p.isDark) 0.dp else 2.dp,
         modifier = modifier
     ) {
         Box(
             modifier = Modifier
-                .clip(shape)
+                .fillMaxWidth()
                 .background(Brush.linearGradient(listOf(p.heroTop, p.heroMid, p.heroBottom)))
         ) {
             Canvas(modifier = Modifier.matchParentSize()) {
@@ -112,26 +139,13 @@ fun AdminHeroCard(
                     radius = size.maxDimension * 0.72f
                 )
             }
-            Surface(
-                shape = shape,
-                color = Color.Transparent,
-                border = BorderStroke(
-                    1.dp,
-                    Brush.linearGradient(
-                        listOf(
-                            effAccent.copy(alpha = if (p.isDark) 0.48f else 0.44f),
-                            p.hairline
-                        )
-                    )
-                ),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(
-                    modifier = Modifier.padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    content = content
-                )
-            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                content = content
+            )
         }
     }
 }
@@ -406,13 +420,12 @@ fun AdminSegmentedBar(
                 val selected = idx == selectedIndex
                 val pillModifier = if (scrollable) Modifier else Modifier.weight(1f)
                 Surface(
+                    onClick = { onSelect(idx) },
                     shape = RoundedCornerShape(12.dp),
                     color = if (selected) (if (p.isDark) p.goldSoft else p.surface) else Color.Transparent,
                     border = if (selected) BorderStroke(1.dp, p.hairlineGold) else null,
-                    shadowElevation = if (selected && !p.isDark) 2.dp else 0.dp,
+                    shadowElevation = if (selected && !p.isDark) 1.dp else 0.dp,
                     modifier = pillModifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { onSelect(idx) }
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),

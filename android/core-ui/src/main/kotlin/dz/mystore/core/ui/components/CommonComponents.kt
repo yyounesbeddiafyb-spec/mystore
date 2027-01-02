@@ -469,15 +469,22 @@ fun AdminGlassCard(
 
     Surface(
         shape = shape,
-        color = Color.Transparent,
+        color = p.surface,
         border = BorderStroke(1.dp, borderBrush),
         shadowElevation = p.cardElevation,
         modifier = modifier
-            .clip(shape)
-            .background(bgBrush)
-            .background(sheenBrush)
     ) {
-        Box(modifier = Modifier.padding(16.dp)) {
+        val innerBgMod = if (p.isDark) {
+            Modifier.background(bgBrush).background(sheenBrush)
+        } else {
+            Modifier.background(sheenBrush)
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(innerBgMod)
+                .padding(16.dp)
+        ) {
             Column(content = content)
         }
     }
