@@ -1,6 +1,5 @@
 package dz.mystore.core.ui.components
 
-import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -442,42 +441,43 @@ fun MetersInputField(
 }
 
 /**
- * High-contrast frosted Glassmorphism card for Admin Dashboard:
- * - Translucent luminous gradient with crisp 1dp glass edge border
- * - Smooth 60 FPS fallback on Android 8–11 without expensive software blur!
+ * Crisp elevated executive obsidian card with subtle luminous accent sheen and hairline border.
+ * Smooth 60 FPS across all Android versions without muddy white-alpha washing.
  */
 @Composable
 fun AdminGlassCard(
     modifier: Modifier = Modifier,
-    accentColor: Color = MyStoreColors.CyanAccent,
+    accentColor: Color = MyStoreColors.AdminGold,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val shape = RoundedCornerShape(20.dp)
-    val useRichGlass = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val bgBrush = if (useRichGlass) {
-        Brush.linearGradient(
-            colors = listOf(
-                Color(0x2EFFFFFF),
-                accentColor.copy(alpha = 0.12f),
-                Color(0x14FFFFFF)
-            )
+    val shape = RoundedCornerShape(22.dp)
+    val bgBrush = Brush.verticalGradient(
+        colors = listOf(
+            Color(0xFF141D2F),
+            Color(0xFF101726)
         )
-    } else {
-        Brush.linearGradient(
-            colors = listOf(
-                MyStoreColors.GlassSurfaceFallback,
-                Color(0xDD17253B)
-            )
+    )
+    val sheenBrush = Brush.horizontalGradient(
+        colors = listOf(
+            accentColor.copy(alpha = 0.08f),
+            Color.Transparent
         )
-    }
+    )
+    val borderBrush = Brush.linearGradient(
+        colors = listOf(
+            accentColor.copy(alpha = 0.30f),
+            MyStoreColors.AdminHairline
+        )
+    )
 
     Surface(
         shape = shape,
         color = Color.Transparent,
-        border = BorderStroke(1.dp, MyStoreColors.GlassBorder),
+        border = BorderStroke(1.dp, borderBrush),
         modifier = modifier
             .clip(shape)
             .background(bgBrush)
+            .background(sheenBrush)
     ) {
         Box(modifier = Modifier.padding(16.dp)) {
             Column(content = content)

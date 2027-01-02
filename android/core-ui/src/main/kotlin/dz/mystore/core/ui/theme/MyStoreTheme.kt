@@ -42,7 +42,7 @@ object MyStoreColors {
     val WarningAmber = Color(0xFFD97706)
     val SuccessEmerald = Color(0xFF059669)
 
-    // Admin Glassmorphism Deep Obsidian/Indigo Palette
+    // Admin Glassmorphism Deep Obsidian/Indigo Palette (backwards-compatible)
     val AdminBgTop = Color(0xFF0B1120)
     val AdminBgBottom = Color(0xFF131C31)
     val GlassSurface = Color(0x28FFFFFF)
@@ -52,6 +52,27 @@ object MyStoreColors {
     val CyanAccent = Color(0xFF38BDF8)
     val EmeraldGlow = Color(0xFF10B981)
     val RoseGlow = Color(0xFFF43F5E)
+
+    // Elfakher Executive Suite Tokens (Obsidian & Champagne Gold)
+    val AdminCanvas = Color(0xFF090D16)
+    val AdminSurface = Color(0xFF111827)
+    val AdminSurfaceElevated = Color(0xFF172033)
+    val AdminSurfaceSubtle = Color(0xFF0D1422)
+    val AdminHairline = Color(0xFF232F46)
+    val AdminHairlineGold = Color(0x52D9B25F)
+    val AdminGold = Color(0xFFD9B25F)
+    val AdminGoldSoft = Color(0x22D9B25F)
+    val AdminEmerald = Color(0xFF10B981)
+    val AdminEmeraldSoft = Color(0x1F10B981)
+    val AdminRose = Color(0xFFF43F5E)
+    val AdminRoseSoft = Color(0x1FF43F5E)
+    val AdminSky = Color(0xFF60A5FA)
+    val AdminSkySoft = Color(0x1F60A5FA)
+    val AdminViolet = Color(0xFFA78BFA)
+    val AdminVioletSoft = Color(0x1FA78BFA)
+    val AdminTextPrimary = Color(0xFFF8FAFC)
+    val AdminTextSecondary = Color(0xFF94A3B8)
+    val AdminTextMuted = Color(0xFF64748B)
 }
 
 private val WorkerLightScheme = lightColorScheme(
@@ -78,15 +99,35 @@ private val WorkerLightScheme = lightColorScheme(
 )
 
 private val AdminDarkScheme = darkColorScheme(
-    primary = MyStoreColors.CyanAccent,
-    onPrimary = Color(0xFF082F49),
-    secondary = MyStoreColors.GoldAccent,
-    onSecondary = Color(0xFF451A03),
-    background = MyStoreColors.AdminBgTop,
-    surface = Color(0xFF1E293B),
-    onBackground = Color(0xFFF8FAFC),
-    onSurface = Color(0xFFF1F5F9),
-    error = MyStoreColors.RoseGlow
+    primary = MyStoreColors.AdminGold,
+    onPrimary = Color(0xFF171104),
+    primaryContainer = Color(0xFF2A2315),
+    onPrimaryContainer = MyStoreColors.AdminGold,
+    secondary = MyStoreColors.AdminEmerald,
+    onSecondary = Color(0xFF041D15),
+    secondaryContainer = Color(0xFF102821),
+    onSecondaryContainer = MyStoreColors.AdminEmerald,
+    tertiary = MyStoreColors.AdminSky,
+    onTertiary = Color(0xFF071A30),
+    tertiaryContainer = Color(0xFF11233A),
+    onTertiaryContainer = MyStoreColors.AdminSky,
+    background = MyStoreColors.AdminCanvas,
+    onBackground = MyStoreColors.AdminTextPrimary,
+    surface = MyStoreColors.AdminSurface,
+    onSurface = MyStoreColors.AdminTextPrimary,
+    surfaceVariant = MyStoreColors.AdminSurfaceSubtle,
+    onSurfaceVariant = MyStoreColors.AdminTextSecondary,
+    surfaceContainerLowest = MyStoreColors.AdminCanvas,
+    surfaceContainerLow = Color(0xFF0D1320),
+    surfaceContainer = MyStoreColors.AdminSurface,
+    surfaceContainerHigh = MyStoreColors.AdminSurfaceElevated,
+    surfaceContainerHighest = Color(0xFF1E293E),
+    outline = MyStoreColors.AdminHairline,
+    outlineVariant = Color(0xFF1B2538),
+    error = MyStoreColors.AdminRose,
+    onError = Color.White,
+    errorContainer = Color(0xFF31121B),
+    onErrorContainer = Color(0xFFFDA4AF)
 )
 
 private val ElfakherShapes = Shapes(

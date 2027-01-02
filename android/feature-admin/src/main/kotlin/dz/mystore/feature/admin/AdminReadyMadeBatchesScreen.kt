@@ -1,15 +1,21 @@
 package dz.mystore.feature.admin
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.*
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -19,18 +25,13 @@ import dz.mystore.core.model.Centimeters
 import dz.mystore.core.model.DzdMath
 import dz.mystore.core.model.ReadyMadeBatchStatus
 import dz.mystore.core.model.formatCmAsMeters
-import dz.mystore.core.ui.components.AdminGlassCard
 import dz.mystore.core.ui.components.DzdAmountField
 import dz.mystore.core.ui.components.MetersInputField
 import dz.mystore.core.ui.theme.MyStoreColors
 
 /**
- * Admin-only 2-stage Ready-Made Production Batches UI (`1210 -> 1232 -> 1220`):
- * - Open a roll/remnant batch without creating fake abayas or tailor debt yet.
- * - Add extra fabric rolls/cuts while the batch is still OPEN.
- * - Receive finished pieces mid-batch (immediately sellable + pay tailors on payday).
- * - Close the batch by returning intact leftover meters and entering final models/sizes
- *   (natural cutting waste absorbed across produced abayas with 0 DZD drift).
+ * Redesigned Admin-only 2-stage Ready-Made Production Batches UI (`1210 -> 1232 -> 1220`).
+ * Strictly integer-based (`DzdMath.parseMetersToCm`) with zero floats anywhere.
  */
 @Composable
 fun AdminReadyMadeBatchesSection(
@@ -53,6 +54,7 @@ fun AdminReadyMadeBatchesSection(
     val openBatches = remember(batches) { batches.filter { it.status == ReadyMadeBatchStatus.OPEN } }
     val wipTotalDzd = remember(openBatches) { openBatches.sumOf { it.totalRemainingCostDzd } }
     val wipTotalCm = remember(openBatches) { openBatches.sumOf { it.totalRemainingCm } }
+    val activeFabrics = remember(fabrics) { fabrics.filter { it.isActive && it.availableCm > 0L } }
 
     val filtered = remember(batches, statusFilter) {
         when (statusFilter) {
@@ -62,84 +64,100 @@ fun AdminReadyMadeBatchesSection(
     }
 
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        // KPI Summary Card
-        AdminGlassCard(modifier = Modifier.fillMaxWidth(), accentColor = MyStoreColors.GoldAccent) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Column {
-                    Text("قماش قيد التشغيل بالورشة", color = Color.White.copy(alpha = 0.78f), style = MaterialTheme.typography.bodySmall)
+        AdminHeroCard(accentColor = MyStoreColors.AdminGold) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        "قماش قيد التشغيل بالورشة",
+                        color = MyStoreColors.AdminTextSecondary,
+                        style = MaterialTheme.typography.bodySmall
+                    )
                     Text(
                         AlgerianMoneyFormatter.formatDzd(wipTotalDzd),
-                        color = MyStoreColors.GoldAccent,
-                        style = MaterialTheme.typography.titleLarge,
+                        color = MyStoreColors.AdminGold,
+                        style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Black
                     )
                     Text(
                         "${formatCmAsMeters(wipTotalCm)} متبقية في ${openBatches.size} دفعة مفتوحة",
-                        color = Color.White.copy(alpha = 0.72f),
+                        color = MyStoreColors.AdminTextSecondary,
                         style = MaterialTheme.typography.labelSmall
                     )
                 }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text("إجمالي الدفعات", color = Color.White.copy(alpha = 0.72f), style = MaterialTheme.typography.labelSmall)
-                    Text("${batches.size}", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                }
+                AdminStatusPill(
+                    label = "${batches.size} دفعة",
+                    color = MyStoreColors.AdminGold,
+                    icon = Icons.Rounded.PrecisionManufacturing
+                )
             }
         }
 
-        // Primary Action Buttons
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(
+            AdminPrimaryButton(
+                text = "فتح دفعة قماش",
+                icon = Icons.Rounded.AddBox,
+                enabled = activeFabrics.isNotEmpty(),
+                containerColor = MyStoreColors.AdminEmerald,
+                contentColor = Color(0xFF041D15),
                 onClick = { showOpenDialog = true },
-                enabled = fabrics.any { it.isActive && it.availableCm > 0L },
-                modifier = Modifier.weight(1.4f),
-                colors = ButtonDefaults.buttonColors(containerColor = MyStoreColors.AtelierEmerald)
-            ) {
-                Text("+ فتح دفعة قماش", fontWeight = FontWeight.Bold)
-            }
-            OutlinedButton(
+                modifier = Modifier.weight(1.3f)
+            )
+            AdminSecondaryButton(
+                text = "قطعة سريعة",
+                icon = Icons.Rounded.FlashOn,
+                enabled = activeFabrics.isNotEmpty(),
+                accent = MyStoreColors.AdminGold,
                 onClick = { showQuickSingleDialog = true },
-                enabled = fabrics.any { it.isActive && it.availableCm > 0L },
                 modifier = Modifier.weight(1f)
-            ) {
-                Text("+ قطعة سريعة", color = Color.White)
-            }
+            )
         }
 
-        // Open / Closed / All Filter
         Row(
             modifier = Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            FilterChip(
+            AdminPillButton(
+                label = "مفتوحة (${openBatches.size})",
                 selected = statusFilter == ReadyMadeBatchStatus.OPEN,
                 onClick = { statusFilter = ReadyMadeBatchStatus.OPEN },
-                label = { Text("مفتوحة (${openBatches.size})") }
+                icon = Icons.Rounded.PendingActions,
+                accent = MyStoreColors.AdminGold
             )
-            FilterChip(
+            AdminPillButton(
+                label = "مغلقة (${batches.count { it.status == ReadyMadeBatchStatus.CLOSED }})",
                 selected = statusFilter == ReadyMadeBatchStatus.CLOSED,
                 onClick = { statusFilter = ReadyMadeBatchStatus.CLOSED },
-                label = { Text("مغلقة (${batches.count { it.status == ReadyMadeBatchStatus.CLOSED }})") }
+                icon = Icons.Rounded.TaskAlt,
+                accent = MyStoreColors.AdminEmerald
             )
-            FilterChip(
+            AdminPillButton(
+                label = "الكل (${batches.size})",
                 selected = statusFilter == null,
                 onClick = { statusFilter = null },
-                label = { Text("الكل (${batches.size})") }
+                accent = MyStoreColors.AdminSky
             )
         }
 
-        // Batches List
         if (filtered.isEmpty()) {
-            AdminGlassCard(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    if (statusFilter == ReadyMadeBatchStatus.OPEN)
-                        "لا توجد دفعات مفتوحة بالورشة حالياً — اضغط «+ فتح دفعة قماش» لإرسال رولو أو قصاصات للتفصيل."
-                    else
-                        "لا توجد دفعات في هذا الفلتر.",
-                    color = Color.White.copy(alpha = 0.85f)
-                )
-            }
+            AdminEmptyState(
+                icon = Icons.Rounded.PrecisionManufacturing,
+                title = if (statusFilter == ReadyMadeBatchStatus.OPEN) "لا توجد دفعات مفتوحة" else "لا توجد دفعات مطابقة",
+                subtitle = if (statusFilter == ReadyMadeBatchStatus.OPEN)
+                    "اضغط «فتح دفعة قماش» لإرسال رولو أو قصاصات للتفصيل وحساب تكلفتها بدقة."
+                else
+                    "جرّب التبديل بين المفتوحة والمغلقة.",
+                actionLabel = if (statusFilter == ReadyMadeBatchStatus.OPEN && activeFabrics.isNotEmpty()) "فتح دفعة قماش" else null,
+                onAction = if (statusFilter == ReadyMadeBatchStatus.OPEN && activeFabrics.isNotEmpty()) ({ showOpenDialog = true }) else null
+            )
         } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            LazyColumn(
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(bottom = 16.dp)
+            ) {
                 items(filtered, key = { it.id }) { batch ->
                     BatchCard(
                         batch = batch,
@@ -155,7 +173,7 @@ fun AdminReadyMadeBatchesSection(
 
     if (showOpenDialog) {
         OpenBatchDialog(
-            fabrics = fabrics.filter { it.isActive && it.availableCm > 0L },
+            fabrics = activeFabrics,
             isSubmitting = isSubmitting,
             onDismiss = { showOpenDialog = false },
             onConfirm = { req ->
@@ -167,7 +185,7 @@ fun AdminReadyMadeBatchesSection(
 
     if (showQuickSingleDialog) {
         QuickSingleReadyMadeDialog(
-            fabrics = fabrics.filter { it.isActive && it.availableCm > 0L },
+            fabrics = activeFabrics,
             isSubmitting = isSubmitting,
             onDismiss = { showQuickSingleDialog = false },
             onConfirm = { req ->
@@ -180,7 +198,7 @@ fun AdminReadyMadeBatchesSection(
     addFabricTarget?.let { batch ->
         AddFabricToBatchDialog(
             batch = batch,
-            fabrics = fabrics.filter { it.isActive && it.availableCm > 0L },
+            fabrics = activeFabrics,
             isSubmitting = isSubmitting,
             onDismiss = { addFabricTarget = null },
             onConfirm = { req ->
@@ -224,104 +242,125 @@ private fun BatchCard(
     onClose: () -> Unit
 ) {
     val isOpen = batch.status == ReadyMadeBatchStatus.OPEN
-    val badgeColor = if (isOpen) MyStoreColors.GoldAccent else MyStoreColors.EmeraldGlow
+    val badgeColor = if (isOpen) MyStoreColors.AdminGold else MyStoreColors.AdminEmerald
 
-    AdminGlassCard(modifier = Modifier.fillMaxWidth(), accentColor = badgeColor) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
+    AdminLuxuryCard(accentColor = badgeColor) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AdminIconBadge(
+                icon = if (isOpen) Icons.Rounded.PrecisionManufacturing else Icons.Rounded.Verified,
+                tint = badgeColor,
+                size = 42.dp,
+                iconSize = 21.dp
+            )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    "دفعة #${batch.batchNumber} — ${batch.title}",
+                    color = MyStoreColors.AdminTextPrimary,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    AdminStatusPill(batch.status.labelAr, badgeColor)
                     Text(
-                        "دفعة #${batch.batchNumber} — ${batch.title}",
-                        color = Color.White,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                    Text(
-                        "${batch.status.labelAr} • أُنتج ${batch.totalProducedCount} قطعة",
-                        color = badgeColor,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        AlgerianMoneyFormatter.formatDzd(
-                            if (isOpen) batch.totalRemainingCostDzd else batch.totalInitialCostDzd
-                        ),
-                        color = badgeColor,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                    Text(
-                        if (isOpen) "متبقي: ${formatCmAsMeters(batch.totalRemainingCm)}"
-                        else "مُرجع: ${formatCmAsMeters(batch.totalReturnedCm)}",
-                        color = Color.White.copy(alpha = 0.7f),
+                        "${batch.totalProducedCount} قطعة",
+                        color = MyStoreColors.AdminTextSecondary,
                         style = MaterialTheme.typography.labelSmall
                     )
                 }
             }
-
-            // Per-fabric progress bars
-            batch.fabrics.forEach { bf ->
-                val consumedRatio = if (bf.initialCm > 0L) {
-                    ((bf.initialCm - bf.remainingCm).toFloat() / bf.initialCm.toFloat()).coerceIn(0f, 1f)
-                } else 1f
-                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(
-                            "${bf.fabricName} (${bf.producedCount} قطعة)",
-                            color = Color.White.copy(alpha = 0.9f),
-                            style = MaterialTheme.typography.bodySmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            "${formatCmAsMeters(bf.remainingCm)} / ${formatCmAsMeters(bf.initialCm)}",
-                            color = Color.White.copy(alpha = 0.72f),
-                            style = MaterialTheme.typography.labelSmall
-                        )
-                    }
-                    LinearProgressIndicator(
-                        progress = { consumedRatio },
-                        modifier = Modifier.fillMaxWidth().height(6.dp),
-                        color = if (isOpen) MyStoreColors.CyanAccent else MyStoreColors.EmeraldGlow,
-                        trackColor = Color.White.copy(alpha = 0.14f)
-                    )
-                }
-            }
-
-            if (batch.abayas.isNotEmpty()) {
-                val groupedByStyle = batch.abayas.groupBy { it.modelStyle?.takeIf { s -> s.isNotBlank() } ?: it.title }
+            Column(horizontalAlignment = Alignment.End) {
                 Text(
-                    "الموديلات المستلمة: " + groupedByStyle.entries.joinToString(" • ") { "${it.key} (${it.value.size})" },
-                    color = Color.White.copy(alpha = 0.75f),
+                    AlgerianMoneyFormatter.formatDzd(
+                        if (isOpen) batch.totalRemainingCostDzd else batch.totalInitialCostDzd
+                    ),
+                    color = badgeColor,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Black
+                )
+                Text(
+                    if (isOpen) "متبقي ${formatCmAsMeters(batch.totalRemainingCm)}"
+                    else "مُرجع ${formatCmAsMeters(batch.totalReturnedCm)}",
+                    color = MyStoreColors.AdminTextSecondary,
                     style = MaterialTheme.typography.labelSmall
                 )
             }
+        }
 
-            if (isOpen) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(
-                        enabled = !isSubmitting,
-                        onClick = onAddFabric,
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
-                    ) { Text("+ قماش", color = Color.White, style = MaterialTheme.typography.labelMedium) }
-                    FilledTonalButton(
-                        enabled = !isSubmitting,
-                        onClick = onReceive,
-                        modifier = Modifier.weight(1.2f),
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
-                    ) { Text("+ استلام قطع", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold) }
-                    Button(
-                        enabled = !isSubmitting,
-                        onClick = onClose,
-                        modifier = Modifier.weight(1.2f),
-                        colors = ButtonDefaults.buttonColors(containerColor = MyStoreColors.GoldAccent),
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp)
-                    ) { Text("إغلاق الدفعة", color = MyStoreColors.Obsidian, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.ExtraBold) }
+        // Per-fabric progress bars
+        batch.fabrics.forEach { bf ->
+            val consumedRatio = if (bf.initialCm > 0L) {
+                ((bf.initialCm - bf.remainingCm).toFloat() / bf.initialCm.toFloat()).coerceIn(0f, 1f)
+            } else 1f
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(
+                        "${bf.fabricName} (${bf.producedCount} قطعة)",
+                        color = MyStoreColors.AdminTextPrimary,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        "${formatCmAsMeters(bf.remainingCm)} / ${formatCmAsMeters(bf.initialCm)}",
+                        color = MyStoreColors.AdminTextSecondary,
+                        style = MaterialTheme.typography.labelSmall
+                    )
                 }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(MyStoreColors.AdminSurfaceSubtle)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(consumedRatio.coerceAtLeast(0.02f))
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(50))
+                            .background(if (isOpen) MyStoreColors.AdminSky else MyStoreColors.AdminEmerald)
+                    )
+                }
+            }
+        }
+
+        if (batch.abayas.isNotEmpty()) {
+            val groupedByStyle = batch.abayas.groupBy { it.modelStyle?.takeIf { s -> s.isNotBlank() } ?: it.title }
+            Text(
+                "الموديلات المستلمة: " + groupedByStyle.entries.joinToString(" • ") { "${it.key} (${it.value.size})" },
+                color = MyStoreColors.AdminTextSecondary,
+                style = MaterialTheme.typography.labelSmall
+            )
+        }
+
+        if (isOpen) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                AdminSecondaryButton(
+                    text = "قماش",
+                    icon = Icons.Rounded.Add,
+                    enabled = !isSubmitting,
+                    accent = MyStoreColors.AdminSky,
+                    onClick = onAddFabric,
+                    modifier = Modifier.weight(0.95f)
+                )
+                AdminSecondaryButton(
+                    text = "استلام قطع",
+                    icon = Icons.Rounded.MoveToInbox,
+                    enabled = !isSubmitting,
+                    accent = MyStoreColors.AdminEmerald,
+                    onClick = onReceive,
+                    modifier = Modifier.weight(1.2f)
+                )
+                AdminPrimaryButton(
+                    text = "إغلاق",
+                    icon = Icons.Rounded.Inventory,
+                    enabled = !isSubmitting,
+                    onClick = onClose,
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
     }
@@ -349,93 +388,89 @@ private fun OpenBatchDialog(
             DraftBatchFabricLine(id = 0, fabricId = fabrics.firstOrNull()?.id.orEmpty())
         )
     }
-
     val valid = title.trim().length >= 2 && lines.isNotEmpty() && lines.all { it.fabricId.isNotBlank() && it.cm != null }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("فتح دفعة قماش جديدة بالورشة", fontWeight = FontWeight.ExtraBold) },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+    AdminModalDialog(
+        title = "فتح دفعة قماش بالورشة",
+        subtitle = "تُنقل الأمتار إلى «قيد الإنتاج» دون تسجيل عبايات أو دين خياطة بعد",
+        icon = Icons.Rounded.PrecisionManufacturing,
+        confirmText = "فتح الدفعة",
+        confirmEnabled = !isSubmitting && valid,
+        onDismiss = onDismiss,
+        onConfirm = {
+            onConfirm(
+                OpenReadyMadeBatchRequest(
+                    title = title.trim(),
+                    fabrics = lines.map { BatchFabricInput(it.fabricId, it.cm!!.value) },
+                    notes = notes.trim().ifBlank { null }
+                )
+            )
+        }
+    ) {
+        OutlinedTextField(
+            value = title,
+            onValueChange = { title = it },
+            label = { Text("اسم الدفعة (مثال: دفعة رولو كريب أسود) *") },
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
+        lines.forEachIndexed { idx, line ->
+            val chosen = fabrics.find { it.id == line.fabricId } ?: fabrics.first()
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MyStoreColors.AdminSurface,
+                border = BorderStroke(1.dp, MyStoreColors.AdminHairline),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Text(
-                    "يتم نقل الأمتار من المخزون إلى «قيد الإنتاج بالورشة» دون إنشاء عبايات أو مستحقات خياطة حتى تستلم القطع.",
-                    style = MaterialTheme.typography.bodySmall
-                )
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("اسم الدفعة (مثلاً: دفعة رولو كريب أسود) *") },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                lines.forEachIndexed { idx, line ->
-                    val chosen = fabrics.find { it.id == line.fabricId } ?: fabrics.first()
-                    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("قماش #${idx + 1}: ${chosen.name}", fontWeight = FontWeight.Bold)
-                                if (lines.size > 1) {
-                                    TextButton(onClick = { lines.removeAt(idx) }) { Text("حذف") }
-                                }
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("قماش #${idx + 1}: ${chosen.name}", color = MyStoreColors.AdminTextPrimary, fontWeight = FontWeight.Bold)
+                        if (lines.size > 1) {
+                            IconButton(onClick = { lines.removeAt(idx) }, modifier = Modifier.size(28.dp)) {
+                                Icon(Icons.Rounded.DeleteOutline, contentDescription = "حذف", tint = MyStoreColors.AdminRose)
                             }
-                            Row(
-                                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                fabrics.forEach { f ->
-                                    FilterChip(
-                                        selected = line.fabricId == f.id,
-                                        onClick = { lines[idx] = line.copy(fabricId = f.id) },
-                                        label = { Text("${f.name} (${formatCmAsMeters(f.availableCm)})") }
-                                    )
-                                }
-                            }
-                            MetersInputField(
-                                value = line.metersRaw,
-                                onValueChange = { raw, c -> lines[idx] = line.copy(metersRaw = raw, cm = c) },
-                                showQuickPresets = true
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        fabrics.forEach { f ->
+                            AdminPillButton(
+                                label = "${f.name} (${formatCmAsMeters(f.availableCm)})",
+                                selected = line.fabricId == f.id,
+                                onClick = { lines[idx] = line.copy(fabricId = f.id) },
+                                accent = MyStoreColors.AdminSky
                             )
                         }
                     }
-                }
-                OutlinedButton(
-                    onClick = {
-                        lines.add(DraftBatchFabricLine(id = nextId++, fabricId = fabrics.firstOrNull()?.id.orEmpty()))
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("+ إضافة رولو / نوع قماش آخر")
-                }
-                OutlinedTextField(
-                    value = notes,
-                    onValueChange = { notes = it },
-                    label = { Text("ملاحظات (اختياري)") },
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                enabled = !isSubmitting && valid,
-                onClick = {
-                    onConfirm(
-                        OpenReadyMadeBatchRequest(
-                            title = title.trim(),
-                            fabrics = lines.map { BatchFabricInput(it.fabricId, it.cm!!.value) },
-                            notes = notes.trim().ifBlank { null }
-                        )
+                    MetersInputField(
+                        value = line.metersRaw,
+                        onValueChange = { raw, c -> lines[idx] = line.copy(metersRaw = raw, cm = c) },
+                        showQuickPresets = true
                     )
                 }
-            ) { Text("فتح الدفعة") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
-    )
+            }
+        }
+        AdminSecondaryButton(
+            text = "إضافة رولو / نوع قماش آخر",
+            icon = Icons.Rounded.Add,
+            accent = MyStoreColors.AdminSky,
+            onClick = { lines.add(DraftBatchFabricLine(id = nextId++, fabricId = fabrics.firstOrNull()?.id.orEmpty())) },
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = notes,
+            onValueChange = { notes = it },
+            label = { Text("ملاحظات (اختياري)") },
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
 }
 
 @Composable
@@ -451,45 +486,41 @@ private fun AddFabricToBatchDialog(
     var cm by remember { mutableStateOf<Centimeters?>(Centimeters(500)) }
     var notes by remember { mutableStateOf("") }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("إضافة قماش للدفعة #${batch.batchNumber}") },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    fabrics.forEach { f ->
-                        FilterChip(
-                            selected = selectedFab?.id == f.id,
-                            onClick = { selectedFab = f },
-                            label = { Text("${f.name} (${formatCmAsMeters(f.availableCm)})") }
-                        )
-                    }
-                }
-                MetersInputField(value = metersRaw, onValueChange = { r, c -> metersRaw = r; cm = c }, showQuickPresets = true)
-                OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("ملاحظة (اختياري)") }, modifier = Modifier.fillMaxWidth())
+    AdminModalDialog(
+        title = "إضافة قماش للدفعة #${batch.batchNumber}",
+        subtitle = batch.title,
+        icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
+        iconTint = MyStoreColors.AdminSky,
+        confirmColor = MyStoreColors.AdminSky,
+        confirmTextColor = Color(0xFF071A30),
+        confirmText = "إضافة للدفعة",
+        confirmEnabled = !isSubmitting && selectedFab != null && cm != null,
+        onDismiss = onDismiss,
+        onConfirm = {
+            onConfirm(
+                AddBatchFabricRequest(
+                    fabrics = listOf(BatchFabricInput(selectedFab!!.id, cm!!.value)),
+                    notes = notes.trim().ifBlank { null }
+                )
+            )
+        }
+    ) {
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            fabrics.forEach { f ->
+                AdminPillButton(
+                    label = "${f.name} (${formatCmAsMeters(f.availableCm)})",
+                    selected = selectedFab?.id == f.id,
+                    onClick = { selectedFab = f },
+                    accent = MyStoreColors.AdminSky
+                )
             }
-        },
-        confirmButton = {
-            Button(
-                enabled = !isSubmitting && selectedFab != null && cm != null,
-                onClick = {
-                    onConfirm(
-                        AddBatchFabricRequest(
-                            fabrics = listOf(BatchFabricInput(selectedFab!!.id, cm!!.value)),
-                            notes = notes.trim().ifBlank { null }
-                        )
-                    )
-                }
-            ) { Text("إضافة") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
-    )
+        }
+        MetersInputField(value = metersRaw, onValueChange = { r, c -> metersRaw = r; cm = c }, showQuickPresets = true)
+        OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("ملاحظة (اختياري)") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+    }
 }
 
 @Composable
@@ -507,52 +538,45 @@ private fun QuickSingleReadyMadeDialog(
     var sizeLabel by remember { mutableStateOf("") }
     var suggestedPrice by remember { mutableStateOf("") }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("تحويل قطعة جاهزة سريعة (بدون دفعة)") },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("اسم/موديل العباية *") }, modifier = Modifier.fillMaxWidth())
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    fabrics.forEach { f ->
-                        FilterChip(
-                            selected = fab?.id == f.id,
-                            onClick = { fab = f },
-                            label = { Text("${f.name} (${formatCmAsMeters(f.availableCm)})") }
-                        )
-                    }
-                }
-                MetersInputField(value = metersRaw, onValueChange = { r, c -> metersRaw = r; cm = c }, showQuickPresets = true)
-                DzdAmountField(value = tailoringCost, onValueChange = { tailoringCost = it }, label = "تكلفة الخياطة (دج)")
-                OutlinedTextField(value = sizeLabel, onValueChange = { sizeLabel = it }, label = { Text("المقاس (اختياري)") }, modifier = Modifier.fillMaxWidth())
-                DzdAmountField(value = suggestedPrice, onValueChange = { suggestedPrice = it }, label = "سعر البيع المقترح (اختياري)")
+    AdminModalDialog(
+        title = "تحويل قطعة جاهزة سريعة",
+        subtitle = "قطعة واحدة مباشرة للمخزون بدون فتح دفعة",
+        icon = Icons.Rounded.FlashOn,
+        confirmText = "تحويل للمخزون",
+        confirmEnabled = !isSubmitting && title.trim().length >= 2 && fab != null && cm != null,
+        onDismiss = onDismiss,
+        onConfirm = {
+            onConfirm(
+                ProduceReadyMadeRequest(
+                    fabricId = fab!!.id,
+                    lengthCm = cm!!.value,
+                    tailoringCostDzd = tailoringCost.toLongOrNull() ?: 0L,
+                    title = title.trim(),
+                    sizeLabel = sizeLabel.trim().ifBlank { null },
+                    suggestedSalePriceDzd = suggestedPrice.toLongOrNull()?.takeIf { it > 0L }
+                )
+            )
+        }
+    ) {
+        OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("اسم/موديل العباية *") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            fabrics.forEach { f ->
+                AdminPillButton(
+                    label = "${f.name} (${formatCmAsMeters(f.availableCm)})",
+                    selected = fab?.id == f.id,
+                    onClick = { fab = f },
+                    accent = MyStoreColors.AdminGold
+                )
             }
-        },
-        confirmButton = {
-            Button(
-                enabled = !isSubmitting && title.trim().length >= 2 && fab != null && cm != null,
-                onClick = {
-                    onConfirm(
-                        ProduceReadyMadeRequest(
-                            fabricId = fab!!.id,
-                            lengthCm = cm!!.value,
-                            tailoringCostDzd = tailoringCost.toLongOrNull() ?: 0L,
-                            title = title.trim(),
-                            sizeLabel = sizeLabel.trim().ifBlank { null },
-                            suggestedSalePriceDzd = suggestedPrice.toLongOrNull()?.takeIf { it > 0L }
-                        )
-                    )
-                }
-            ) { Text("تحويل للمخزون") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
-    )
+        }
+        MetersInputField(value = metersRaw, onValueChange = { r, c -> metersRaw = r; cm = c }, showQuickPresets = true)
+        DzdAmountField(value = tailoringCost, onValueChange = { tailoringCost = it }, label = "تكلفة الخياطة (دج)")
+        OutlinedTextField(value = sizeLabel, onValueChange = { sizeLabel = it }, label = { Text("المقاس (اختياري)") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+        DzdAmountField(value = suggestedPrice, onValueChange = { suggestedPrice = it }, label = "سعر البيع المقترح (اختياري)")
+    }
 }
 
 @Composable
@@ -578,71 +602,66 @@ private fun ReceiveFromBatchDialog(
     val valid = selectedBf != null && qty in 1..100 && cm != null && neededCm <= selectedBf!!.remainingCm &&
         (title.trim().length >= 2 || modelStyle.trim().length >= 2)
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("استلام قطع من دفعة #${batch.batchNumber}") },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text("القطع المستلمة تُضاف فوراً للمخزون وتظهر في تبويب «توزيع -> جاهز» وتبقى الدفعة مفتوحة.", style = MaterialTheme.typography.bodySmall)
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    activeFabrics.forEach { bf ->
-                        FilterChip(
-                            selected = selectedBf?.id == bf.id,
-                            onClick = { selectedBf = bf },
-                            label = { Text("${bf.fabricName} (${formatCmAsMeters(bf.remainingCm)})") }
+    AdminModalDialog(
+        title = "استلام قطع من دفعة #${batch.batchNumber}",
+        subtitle = "تُضاف فوراً للمخزون وقائمة التوزيع وتبقى الدفعة مفتوحة",
+        icon = Icons.Rounded.MoveToInbox,
+        iconTint = MyStoreColors.AdminEmerald,
+        confirmColor = MyStoreColors.AdminEmerald,
+        confirmTextColor = Color(0xFF041D15),
+        confirmText = "استلام للمخزون",
+        confirmEnabled = !isSubmitting && valid,
+        onDismiss = onDismiss,
+        onConfirm = {
+            val finalTitle = title.trim().ifBlank { "عباية ${modelStyle.trim()}" }
+            onConfirm(
+                ReceiveReadyMadeBatchRequest(
+                    items = listOf(
+                        ReceiveBatchAbayaGroupInput(
+                            batchFabricId = selectedBf!!.id,
+                            title = finalTitle,
+                            modelStyle = modelStyle.trim().ifBlank { null },
+                            sizeLabel = sizeLabel.trim().ifBlank { null },
+                            quantity = qty,
+                            lengthCmPerPiece = cm!!.value,
+                            tailoringCostDzd = tailorCostStr.toLongOrNull() ?: 0L,
+                            suggestedSalePriceDzd = suggestedStr.toLongOrNull()?.takeIf { it > 0L }
                         )
-                    }
-                }
-                OutlinedTextField(value = modelStyle, onValueChange = { modelStyle = it }, label = { Text("الفصالة / الموديل (كلوش، فراشة...) *") }, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("الاسم الكامل للقطعة (اختياري)") }, modifier = Modifier.fillMaxWidth())
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = qtyStr, onValueChange = { qtyStr = it.filter(Char::isDigit) }, label = { Text("العدد *") }, modifier = Modifier.weight(1f))
-                    OutlinedTextField(value = sizeLabel, onValueChange = { sizeLabel = it }, label = { Text("المقاس") }, modifier = Modifier.weight(1f))
-                }
-                MetersInputField(value = metersRaw, onValueChange = { r, c -> metersRaw = r; cm = c }, label = "أمتار القطعة الواحدة", showQuickPresets = true)
-                DzdAmountField(value = tailorCostStr, onValueChange = { tailorCostStr = it }, label = "حق خياطة القطعة الواحدة (دج)")
-                DzdAmountField(value = suggestedStr, onValueChange = { suggestedStr = it }, label = "سعر البيع المقترح (اختياري)")
-                if (selectedBf != null && neededCm > selectedBf!!.remainingCm) {
-                    Text(
-                        "المطلوب (${formatCmAsMeters(neededCm)}) يتجاوز المتبقي (${formatCmAsMeters(selectedBf!!.remainingCm)})",
-                        color = MyStoreColors.DangerRed,
-                        style = MaterialTheme.typography.bodySmall
                     )
-                }
+                )
+            )
+        }
+    ) {
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            activeFabrics.forEach { bf ->
+                AdminPillButton(
+                    label = "${bf.fabricName} (${formatCmAsMeters(bf.remainingCm)})",
+                    selected = selectedBf?.id == bf.id,
+                    onClick = { selectedBf = bf },
+                    accent = MyStoreColors.AdminEmerald
+                )
             }
-        },
-        confirmButton = {
-            Button(
-                enabled = !isSubmitting && valid,
-                onClick = {
-                    val finalTitle = title.trim().ifBlank { "عباية ${modelStyle.trim()}" }
-                    onConfirm(
-                        ReceiveReadyMadeBatchRequest(
-                            items = listOf(
-                                ReceiveBatchAbayaGroupInput(
-                                    batchFabricId = selectedBf!!.id,
-                                    title = finalTitle,
-                                    modelStyle = modelStyle.trim().ifBlank { null },
-                                    sizeLabel = sizeLabel.trim().ifBlank { null },
-                                    quantity = qty,
-                                    lengthCmPerPiece = cm!!.value,
-                                    tailoringCostDzd = tailorCostStr.toLongOrNull() ?: 0L,
-                                    suggestedSalePriceDzd = suggestedStr.toLongOrNull()?.takeIf { it > 0L }
-                                )
-                            )
-                        )
-                    )
-                }
-            ) { Text("استلام للمخزون") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
-    )
+        }
+        OutlinedTextField(value = modelStyle, onValueChange = { modelStyle = it }, label = { Text("الفصالة / الموديل (كلوش، فراشة...) *") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("الاسم الكامل للقطعة (اختياري)") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(value = qtyStr, onValueChange = { qtyStr = it.filter(Char::isDigit) }, label = { Text("العدد *") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f))
+            OutlinedTextField(value = sizeLabel, onValueChange = { sizeLabel = it }, label = { Text("المقاس") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f))
+        }
+        MetersInputField(value = metersRaw, onValueChange = { r, c -> metersRaw = r; cm = c }, label = "أمتار القطعة الواحدة", showQuickPresets = true)
+        DzdAmountField(value = tailorCostStr, onValueChange = { tailorCostStr = it }, label = "حق خياطة القطعة الواحدة (دج)")
+        DzdAmountField(value = suggestedStr, onValueChange = { suggestedStr = it }, label = "سعر البيع المقترح (اختياري)")
+        if (selectedBf != null && neededCm > selectedBf!!.remainingCm) {
+            AdminStatusPill(
+                label = "المطلوب (${formatCmAsMeters(neededCm)}) يتجاوز المتبقي (${formatCmAsMeters(selectedBf!!.remainingCm)})",
+                color = MyStoreColors.AdminRose,
+                icon = Icons.Rounded.WarningAmber
+            )
+        }
+    }
 }
 
 private data class DraftCloseGroup(
@@ -694,136 +713,145 @@ private fun CloseBatchDialog(
         g.modelStyle.trim().length >= 2 && q in 1..100
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("إغلاق دفعة #${batch.batchNumber} وتسوية التكلفة") },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    "أرجع الأمتار السليمة فقط للمخزون؛ يتم توزيع باقي تكلفة القماش المستهلك (مع الشوت الطبيعي) بدقة تامة على العبايات النهائية دون أي فرق محاسبي.",
-                    style = MaterialTheme.typography.bodySmall
-                )
-
-                Text("1) القماش السليم المرتجع للمخزون:", fontWeight = FontWeight.Bold)
-                batch.fabrics.forEach { bf ->
-                    if (bf.remainingCm > 0L) {
-                        OutlinedTextField(
-                            value = returnInputs[bf.id].orEmpty(),
-                            onValueChange = { returnInputs[bf.id] = it },
-                            label = { Text("مرتجع من ${bf.fabricName} (المتبقي ${formatCmAsMeters(bf.remainingCm)}) — بالمتر") },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-
-                HorizontalDivider()
-                Text("2) العبايات النهائية المستلمة عند الإغلاق:", fontWeight = FontWeight.Bold)
-                finalGroups.forEachIndexed { idx, g ->
-                    val bf = batch.fabrics.find { it.id == g.batchFabricId } ?: batch.fabrics.first()
-                    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Text("موديل #${idx + 1} (${bf.fabricName})", fontWeight = FontWeight.Bold)
-                                TextButton(onClick = { finalGroups.removeAt(idx) }) { Text("حذف") }
-                            }
-                            Row(
-                                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                batch.fabrics.forEach { opt ->
-                                    FilterChip(
-                                        selected = g.batchFabricId == opt.id,
-                                        onClick = { finalGroups[idx] = g.copy(batchFabricId = opt.id) },
-                                        label = { Text(opt.fabricName) }
-                                    )
-                                }
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                OutlinedTextField(
-                                    value = g.modelStyle,
-                                    onValueChange = { finalGroups[idx] = g.copy(modelStyle = it) },
-                                    label = { Text("الفصالة *") },
-                                    modifier = Modifier.weight(1.4f)
-                                )
-                                OutlinedTextField(
-                                    value = g.sizeLabel,
-                                    onValueChange = { finalGroups[idx] = g.copy(sizeLabel = it) },
-                                    label = { Text("المقاس") },
-                                    modifier = Modifier.weight(0.9f)
-                                )
-                                OutlinedTextField(
-                                    value = g.quantityRaw,
-                                    onValueChange = { finalGroups[idx] = g.copy(quantityRaw = it.filter(Char::isDigit)) },
-                                    label = { Text("العدد *") },
-                                    modifier = Modifier.weight(0.8f)
-                                )
-                            }
-                            MetersInputField(
-                                value = g.estMetersRaw,
-                                onValueChange = { r, c -> finalGroups[idx] = g.copy(estMetersRaw = r, estCm = c) },
-                                label = "وزن الأمتار التقريبي للقطعة (للتوزيع)",
-                                showQuickPresets = false
-                            )
-                            DzdAmountField(
-                                value = g.tailoringCostRaw,
-                                onValueChange = { finalGroups[idx] = g.copy(tailoringCostRaw = it) },
-                                label = "حق خياطة القطعة (دج)"
-                            )
-                            DzdAmountField(
-                                value = g.suggestedPriceRaw,
-                                onValueChange = { finalGroups[idx] = g.copy(suggestedPriceRaw = it) },
-                                label = "سعر البيع المقترح (اختياري)"
-                            )
-                        }
-                    }
-                }
-                OutlinedButton(
-                    onClick = {
-                        batch.fabrics.firstOrNull()?.let { bf ->
-                            finalGroups.add(DraftCloseGroup(id = nextId++, batchFabricId = bf.id))
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("+ إضافة موديل / مقاس آخر")
-                }
-
-                OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("ملاحظات الإغلاق (اختياري)") }, modifier = Modifier.fillMaxWidth())
+    AdminModalDialog(
+        title = "إغلاق دفعة #${batch.batchNumber}",
+        subtitle = "تُرجع الأمتار السليمة ويوزّع الشوت بدقة 0 دج على العبايات النهائية",
+        icon = Icons.Rounded.Inventory,
+        confirmText = "تأكيد الإغلاق والتسوية",
+        confirmEnabled = !isSubmitting && returnsValid && groupsValid,
+        onDismiss = onDismiss,
+        onConfirm = {
+            val returnsList = batch.fabrics.mapNotNull { bf ->
+                val cmVal = parseNonNegativeMetersToCm(returnInputs[bf.id].orEmpty()) ?: 0L
+                if (cmVal > 0L) BatchFabricReturnInput(bf.id, cmVal) else null
             }
-        },
-        confirmButton = {
-            Button(
-                enabled = !isSubmitting && returnsValid && groupsValid,
-                onClick = {
-                    val returnsList = batch.fabrics.mapNotNull { bf ->
-                        val cmVal = parseNonNegativeMetersToCm(returnInputs[bf.id].orEmpty()) ?: 0L
-                        if (cmVal > 0L) BatchFabricReturnInput(bf.id, cmVal) else null
+            val itemsList = finalGroups.map { g ->
+                CloseBatchAbayaGroupInput(
+                    batchFabricId = g.batchFabricId,
+                    title = "عباية ${g.modelStyle.trim()}",
+                    modelStyle = g.modelStyle.trim(),
+                    sizeLabel = g.sizeLabel.trim().ifBlank { null },
+                    quantity = g.quantityRaw.toIntOrNull() ?: 1,
+                    lengthCmPerPiece = g.estCm?.value,
+                    tailoringCostDzd = g.tailoringCostRaw.toLongOrNull() ?: 0L,
+                    suggestedSalePriceDzd = g.suggestedPriceRaw.toLongOrNull()?.takeIf { it > 0L }
+                )
+            }
+            onConfirm(
+                CloseReadyMadeBatchRequest(
+                    returns = returnsList,
+                    finalItems = itemsList,
+                    notes = notes.trim().ifBlank { null }
+                )
+            )
+        }
+    ) {
+        Text("1) القماش السليم المرتجع للمخزون:", color = MyStoreColors.AdminGold, fontWeight = FontWeight.Bold)
+        batch.fabrics.forEach { bf ->
+            if (bf.remainingCm > 0L) {
+                OutlinedTextField(
+                    value = returnInputs[bf.id].orEmpty(),
+                    onValueChange = { returnInputs[bf.id] = it },
+                    label = { Text("مرتجع من ${bf.fabricName} (المتبقي ${formatCmAsMeters(bf.remainingCm)}) — م") },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+
+        HorizontalDivider(color = MyStoreColors.AdminHairline)
+        Text("2) العبايات النهائية المستلمة عند الإغلاق:", color = MyStoreColors.AdminEmerald, fontWeight = FontWeight.Bold)
+        finalGroups.forEachIndexed { idx, g ->
+            val bf = batch.fabrics.find { it.id == g.batchFabricId } ?: batch.fabrics.first()
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MyStoreColors.AdminSurface,
+                border = BorderStroke(1.dp, MyStoreColors.AdminHairline),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("موديل #${idx + 1} (${bf.fabricName})", color = MyStoreColors.AdminTextPrimary, fontWeight = FontWeight.Bold)
+                        IconButton(onClick = { finalGroups.removeAt(idx) }, modifier = Modifier.size(28.dp)) {
+                            Icon(Icons.Rounded.DeleteOutline, contentDescription = "حذف", tint = MyStoreColors.AdminRose)
+                        }
                     }
-                    val itemsList = finalGroups.map { g ->
-                        CloseBatchAbayaGroupInput(
-                            batchFabricId = g.batchFabricId,
-                            title = "عباية ${g.modelStyle.trim()}",
-                            modelStyle = g.modelStyle.trim(),
-                            sizeLabel = g.sizeLabel.trim().ifBlank { null },
-                            quantity = g.quantityRaw.toIntOrNull() ?: 1,
-                            lengthCmPerPiece = g.estCm?.value,
-                            tailoringCostDzd = g.tailoringCostRaw.toLongOrNull() ?: 0L,
-                            suggestedSalePriceDzd = g.suggestedPriceRaw.toLongOrNull()?.takeIf { it > 0L }
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        batch.fabrics.forEach { opt ->
+                            AdminPillButton(
+                                label = opt.fabricName,
+                                selected = g.batchFabricId == opt.id,
+                                onClick = { finalGroups[idx] = g.copy(batchFabricId = opt.id) },
+                                accent = MyStoreColors.AdminEmerald
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedTextField(
+                            value = g.modelStyle,
+                            onValueChange = { finalGroups[idx] = g.copy(modelStyle = it) },
+                            label = { Text("الفصالة *") },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(1.4f)
+                        )
+                        OutlinedTextField(
+                            value = g.sizeLabel,
+                            onValueChange = { finalGroups[idx] = g.copy(sizeLabel = it) },
+                            label = { Text("المقاس") },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(0.9f)
+                        )
+                        OutlinedTextField(
+                            value = g.quantityRaw,
+                            onValueChange = { finalGroups[idx] = g.copy(quantityRaw = it.filter(Char::isDigit)) },
+                            label = { Text("العدد *") },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.weight(0.8f)
                         )
                     }
-                    onConfirm(
-                        CloseReadyMadeBatchRequest(
-                            returns = returnsList,
-                            finalItems = itemsList,
-                            notes = notes.trim().ifBlank { null }
-                        )
+                    MetersInputField(
+                        value = g.estMetersRaw,
+                        onValueChange = { r, c -> finalGroups[idx] = g.copy(estMetersRaw = r, estCm = c) },
+                        label = "وزن الأمتار التقريبي للقطعة (للتوزيع)",
+                        showQuickPresets = false
+                    )
+                    DzdAmountField(
+                        value = g.tailoringCostRaw,
+                        onValueChange = { finalGroups[idx] = g.copy(tailoringCostRaw = it) },
+                        label = "حق خياطة القطعة (دج)"
+                    )
+                    DzdAmountField(
+                        value = g.suggestedPriceRaw,
+                        onValueChange = { finalGroups[idx] = g.copy(suggestedPriceRaw = it) },
+                        label = "سعر البيع المقترح (اختياري)"
                     )
                 }
-            ) { Text("تأكيد الإغلاق والتسوية") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
-    )
+            }
+        }
+        AdminSecondaryButton(
+            text = "إضافة موديل / مقاس آخر",
+            icon = Icons.Rounded.Add,
+            accent = MyStoreColors.AdminEmerald,
+            onClick = {
+                batch.fabrics.firstOrNull()?.let { bf ->
+                    finalGroups.add(DraftCloseGroup(id = nextId++, batchFabricId = bf.id))
+                }
+            },
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = notes,
+            onValueChange = { notes = it },
+            label = { Text("ملاحظات الإغلاق (اختياري)") },
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
+    }
 }

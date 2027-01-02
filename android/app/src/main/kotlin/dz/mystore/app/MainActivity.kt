@@ -118,6 +118,7 @@ class MainActivity : ComponentActivity() {
                                 adminName = current.fullName,
                                 isOnline = isOnline,
                                 viewModel = adminVm,
+                                logoResId = R.drawable.ic_elfakher_logo,
                                 onSwitchToWorkerOps = { adminInOpsMode = true },
                                 onLogout = { scope.launch { client.logoutAndWipe() } }
                             )

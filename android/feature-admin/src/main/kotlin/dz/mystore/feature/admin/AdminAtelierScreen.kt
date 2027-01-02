@@ -1,31 +1,38 @@
 package dz.mystore.feature.admin
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.*
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dz.mystore.core.data.remote.*
 import dz.mystore.core.model.AlgerianMoneyFormatter
 import dz.mystore.core.model.AtelierWorkCategory
 import dz.mystore.core.model.ReadyMadeBatchStatus
 import dz.mystore.core.model.TailorCompType
-import dz.mystore.core.ui.components.AdminGlassCard
 import dz.mystore.core.ui.components.DzdAmountField
 import dz.mystore.core.ui.theme.MyStoreColors
 
 private fun formatAtelierStatusAr(statusLabel: String): String = when (statusLabel.uppercase()) {
-    "READY" -> "جاهز للتسليم"
-    "READY_FOR_PICKUP" -> "جاهز للتسليم"
+    "READY", "READY_FOR_PICKUP" -> "جاهز للتسليم"
     "DELIVERED" -> "مُسلّم"
     "PARTIALLY_DELIVERED" -> "مُسلّم جزئياً"
     "IN_ALTERATION" -> "قيد التعديل"
@@ -45,18 +52,26 @@ private fun formatWorkCategoryAr(cat: String): String = when (cat.uppercase()) {
 }
 
 private fun workCategoryColor(cat: String): Color = when (cat.uppercase()) {
-    "TAILORING" -> MyStoreColors.CyanAccent
-    "BRICOLE" -> MyStoreColors.GoldAccent
-    "READY_MADE" -> MyStoreColors.EmeraldGlow
-    else -> Color.White
+    "TAILORING" -> MyStoreColors.AdminSky
+    "BRICOLE" -> MyStoreColors.AdminGold
+    "READY_MADE" -> MyStoreColors.AdminEmerald
+    else -> MyStoreColors.AdminTextPrimary
+}
+
+private fun workCategoryIcon(cat: String): ImageVector = when (cat.uppercase()) {
+    "TAILORING" -> Icons.Rounded.ContentCut
+    "BRICOLE" -> Icons.Rounded.Build
+    "READY_MADE" -> Icons.Rounded.Checkroom
+    else -> Icons.Rounded.Work
 }
 
 /**
- * Organized Atelier & Multi-Tailor Management Screen (In-Memory Only):
- * 1) توزيع — Isolated into 3 distinct categories: تفصيل | بريكول | جاهز (grouped by batch with 1-tap bulk allocation).
+ * Redesigned Executive Atelier & Multi-Tailor Management Screen:
+ * 1) توزيع — 3 color-coded isolated category cards (تفصيل Sky / بريكول Gold / جاهز Emerald),
+ *    batch grouping with 1-tap bulk allocation, multi-select bar, and zero raw English strings.
  * 2) دفعات الجاهز — 2-stage Ready-Made Production Batches (1210 -> 1232 -> 1220).
- * 3) الخياطون — Piece-rate & monthly tailors with category-tagged statements, advances, salaries, and payouts.
- * 4) كاس لاتولي — Dedicated Atelier P&L including breakdown by activity + open batches WIP.
+ * 3) الخياطون — Piece-rate & monthly tailors with monogram avatars and category-tagged statements.
+ * 4) كاس لاتولي — Executive Atelier P&L hero card + proportional breakdown by activity.
  */
 @Composable
 fun AdminAtelierTab(
@@ -104,170 +119,142 @@ fun AdminAtelierTab(
         "READY_MADE" -> readyMadeItems
         else -> tailoringItems
     }
-    val activeCategoryTotalDzd = remember(activeCategoryItems) {
-        activeCategoryItems.sumOf { it.poolAmountDzd }
-    }
 
-    // Drop stale selections after refresh
     LaunchedEffect(state.unallocatedWork, selectedCategory) {
         val validKeys = activeCategoryItems.map { "${it.sourceType}_${it.sourceId}" }.toSet()
         selectedBulkKeys.removeAll { it !in validKeys }
     }
 
     Column(
-        modifier = Modifier.fillMaxSize().padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 4 horizontally scrollable sub-tab chips
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            FilterChip(
-                selected = subTab == 0,
-                onClick = { subTab = 0 },
-                label = { Text("توزيع (${state.unallocatedWork.size})") }
-            )
-            FilterChip(
-                selected = subTab == 1,
-                onClick = { subTab = 1 },
-                label = { Text("دفعات الجاهز ($openBatchesCount)") }
-            )
-            FilterChip(
-                selected = subTab == 2,
-                onClick = { subTab = 2 },
-                label = { Text("الخياطون (${namedTailors.size})") }
-            )
-            FilterChip(
-                selected = subTab == 3,
-                onClick = { subTab = 3 },
-                label = { Text("كاس لاتولي") }
-            )
-        }
+        AdminSegmentedBar(
+            items = listOf(
+                AdminSegmentedItem("توزيع", Icons.Rounded.AssignmentTurnedIn, badgeCount = state.unallocatedWork.size),
+                AdminSegmentedItem("دفعات الجاهز", Icons.Rounded.PrecisionManufacturing, badgeCount = openBatchesCount),
+                AdminSegmentedItem("الخياطون", Icons.Rounded.Groups, badgeCount = namedTailors.size),
+                AdminSegmentedItem("كاس لاتولي", Icons.Rounded.Savings)
+            ),
+            selectedIndex = subTab,
+            onSelect = { subTab = it },
+            scrollable = true
+        )
 
         when (subTab) {
             0 -> {
-                // 3 isolated category chips
+                // 3 sleek color-coded category cards (isolated queues)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    FilterChip(
+                    CategoryTabCard(
+                        title = "تفصيل",
+                        count = tailoringItems.size,
+                        totalDzd = tailoringItems.sumOf { it.poolAmountDzd },
+                        icon = Icons.Rounded.ContentCut,
+                        accent = MyStoreColors.AdminSky,
                         selected = selectedCategory == "TAILORING",
                         onClick = { selectedCategory = "TAILORING"; selectedBulkKeys.clear() },
-                        label = { Text("تفصيل (${tailoringItems.size})") },
                         modifier = Modifier.weight(1f)
                     )
-                    FilterChip(
+                    CategoryTabCard(
+                        title = "بريكول",
+                        count = bricoleItems.size,
+                        totalDzd = bricoleItems.sumOf { it.poolAmountDzd },
+                        icon = Icons.Rounded.Build,
+                        accent = MyStoreColors.AdminGold,
                         selected = selectedCategory == "BRICOLE",
                         onClick = { selectedCategory = "BRICOLE"; selectedBulkKeys.clear() },
-                        label = { Text("بريكول (${bricoleItems.size})") },
                         modifier = Modifier.weight(1f)
                     )
-                    FilterChip(
+                    CategoryTabCard(
+                        title = "جاهز",
+                        count = readyMadeItems.size,
+                        totalDzd = readyMadeItems.sumOf { it.poolAmountDzd },
+                        icon = Icons.Rounded.Checkroom,
+                        accent = MyStoreColors.AdminEmerald,
                         selected = selectedCategory == "READY_MADE",
                         onClick = { selectedCategory = "READY_MADE"; selectedBulkKeys.clear() },
-                        label = { Text("جاهز (${readyMadeItems.size})") },
                         modifier = Modifier.weight(1f)
                     )
-                }
-
-                // Category summary header
-                AdminGlassCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    accentColor = workCategoryColor(selectedCategory)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(
-                                formatWorkCategoryAr(selectedCategory),
-                                color = workCategoryColor(selectedCategory),
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                            Text(
-                                "${activeCategoryItems.size} قطعة بانتظار التوزيع",
-                                color = Color.White.copy(alpha = 0.78f),
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
-                        Text(
-                            AlgerianMoneyFormatter.formatDzd(activeCategoryTotalDzd),
-                            color = MyStoreColors.GoldAccent,
-                            fontWeight = FontWeight.Black,
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                    }
                 }
 
                 if (selectedBulkKeys.isNotEmpty()) {
                     val chosenItems = activeCategoryItems.filter {
                         "${it.sourceType}_${it.sourceId}" in selectedBulkKeys
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MyStoreColors.AdminEmeraldSoft,
+                        border = BorderStroke(1.dp, MyStoreColors.AdminEmerald.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Button(
-                            onClick = { bulkAllocateTargets = chosenItems },
-                            colors = ButtonDefaults.buttonColors(containerColor = MyStoreColors.AtelierEmerald),
-                            modifier = Modifier.weight(1f)
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("توزيع جماعي للمحدد (${chosenItems.size})", fontWeight = FontWeight.Bold)
-                        }
-                        OutlinedButton(onClick = { selectedBulkKeys.clear() }) {
-                            Text("إلغاء", color = Color.White)
+                            AdminPrimaryButton(
+                                text = "توزيع جماعي (${chosenItems.size})",
+                                icon = Icons.Rounded.DynamicFeed,
+                                containerColor = MyStoreColors.AdminEmerald,
+                                contentColor = Color(0xFF041D15),
+                                onClick = { bulkAllocateTargets = chosenItems },
+                                modifier = Modifier.weight(1f)
+                            )
+                            AdminSecondaryButton(
+                                text = "إلغاء",
+                                icon = Icons.Rounded.Close,
+                                onClick = { selectedBulkKeys.clear() }
+                            )
                         }
                     }
                 }
 
                 if (activeCategoryItems.isEmpty()) {
-                    AdminGlassCard(modifier = Modifier.fillMaxWidth()) {
-                        Text(
-                            "لا توجد أعمال غير موزّعة في قسم «${formatWorkCategoryAr(selectedCategory)}» حالياً.",
-                            color = Color.White,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
+                    AdminEmptyState(
+                        icon = workCategoryIcon(selectedCategory),
+                        accent = workCategoryColor(selectedCategory),
+                        title = "القسم منظّم وخالٍ من المعلقات",
+                        subtitle = "لا توجد أعمال غير موزّعة في قسم «${formatWorkCategoryAr(selectedCategory)}» حالياً."
+                    )
                 } else if (selectedCategory == "READY_MADE") {
                     val grouped = remember(readyMadeItems) {
                         readyMadeItems.groupBy { it.batchId ?: "SINGLE" }
                     }
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(bottom = 16.dp)
+                    ) {
                         grouped.forEach { (groupKey, groupItems) ->
                             val first = groupItems.first()
                             val headerTitle = if (groupKey == "SINGLE") {
-                                "قطع جاهزة فردية (${groupItems.size})"
+                                "قطع جاهزة فردية"
                             } else {
-                                "دفعة #${first.batchNumber ?: 0} — ${first.batchTitle.orEmpty()} (${groupItems.size} قطعة)"
+                                "دفعة #${first.batchNumber ?: 0} — ${first.batchTitle.orEmpty()}"
                             }
                             val groupTotal = groupItems.sumOf { it.poolAmountDzd }
                             item(key = "hdr_$groupKey") {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(headerTitle, color = MyStoreColors.EmeraldGlow, fontWeight = FontWeight.ExtraBold)
-                                        Text(
-                                            "مجموع حق الخياطة: ${AlgerianMoneyFormatter.formatDzd(groupTotal)}",
-                                            color = Color.White.copy(alpha = 0.72f),
-                                            style = MaterialTheme.typography.labelSmall
-                                        )
-                                    }
-                                    if (groupItems.size > 1) {
-                                        FilledTonalButton(
-                                            onClick = { bulkAllocateTargets = groupItems },
-                                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                                        ) {
-                                            Text("توزيع جماعي للدفعة", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                AdminSectionHeader(
+                                    title = headerTitle,
+                                    subtitle = "${groupItems.size} قطعة • ${AlgerianMoneyFormatter.formatDzd(groupTotal)}",
+                                    icon = if (groupKey == "SINGLE") Icons.Rounded.Checkroom else Icons.Rounded.Inventory2,
+                                    accent = MyStoreColors.AdminEmerald,
+                                    modifier = Modifier.padding(top = 6.dp),
+                                    trailing = if (groupItems.size > 1) {
+                                        {
+                                            AdminSecondaryButton(
+                                                text = "توزيع الدفعة",
+                                                icon = Icons.Rounded.DynamicFeed,
+                                                accent = MyStoreColors.AdminEmerald,
+                                                onClick = { bulkAllocateTargets = groupItems }
+                                            )
                                         }
-                                    }
-                                }
+                                    } else null
+                                )
                             }
                             items(groupItems, key = { "${it.sourceType}_${it.sourceId}" }) { item ->
                                 val key = "${item.sourceType}_${item.sourceId}"
@@ -284,7 +271,10 @@ fun AdminAtelierTab(
                         }
                     }
                 } else {
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(bottom = 16.dp)
+                    ) {
                         items(activeCategoryItems, key = { "${it.sourceType}_${it.sourceId}" }) { item ->
                             val key = "${item.sourceType}_${item.sourceId}"
                             val checked = key in selectedBulkKeys
@@ -315,44 +305,81 @@ fun AdminAtelierTab(
             }
 
             2 -> {
-                Button(onClick = { showCreateTailor = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text("+ إضافة خياط / خياطة")
-                }
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(namedTailors, key = { it.tailorId }) { t ->
-                        val balanceText = when {
-                            t.netBalanceDzd > 0 -> "له ${AlgerianMoneyFormatter.formatDzd(t.netBalanceDzd)}"
-                            t.netBalanceDzd < 0 -> "متسلف ${AlgerianMoneyFormatter.formatDzd(-t.netBalanceDzd)}"
-                            else -> "خالص (0 دج)"
-                        }
-                        val balanceColor = when {
-                            t.netBalanceDzd > 0 -> MyStoreColors.EmeraldGlow
-                            t.netBalanceDzd < 0 -> MyStoreColors.GoldAccent
-                            else -> Color.White.copy(alpha = 0.75f)
-                        }
+                AdminPrimaryButton(
+                    text = "إضافة خياط / خياطة",
+                    icon = Icons.Rounded.PersonAdd,
+                    onClick = { showCreateTailor = true },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (namedTailors.isEmpty()) {
+                    AdminEmptyState(
+                        icon = Icons.Rounded.Groups,
+                        title = "لا يوجد خياطون مسجلون بعد",
+                        subtitle = "أضف الخياطين بالقطعة أو بالراتب الشهري لتوزيع الأعمال وتتبع السلفيات والخلاص."
+                    )
+                } else {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(bottom = 16.dp)
+                    ) {
+                        items(namedTailors, key = { it.tailorId }) { t ->
+                            val (balanceText, balanceColor, balIcon) = when {
+                                t.netBalanceDzd > 0 -> Triple(
+                                    "له ${AlgerianMoneyFormatter.formatDzd(t.netBalanceDzd)}",
+                                    MyStoreColors.AdminEmerald,
+                                    Icons.AutoMirrored.Rounded.TrendingUp
+                                )
+                                t.netBalanceDzd < 0 -> Triple(
+                                    "متسلف ${AlgerianMoneyFormatter.formatDzd(-t.netBalanceDzd)}",
+                                    MyStoreColors.AdminGold,
+                                    Icons.Rounded.MoneyOff
+                                )
+                                else -> Triple(
+                                    "خالص (0 دج)",
+                                    MyStoreColors.AdminTextSecondary,
+                                    Icons.Rounded.CheckCircle
+                                )
+                            }
+                            val isMonthly = t.compensationType == TailorCompType.MONTHLY_SALARY
+                            val roleColor = if (isMonthly) MyStoreColors.AdminViolet else MyStoreColors.AdminSky
 
-                        AdminGlassCard(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onOpenStatement(t.tailorId) }
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                            AdminLuxuryCard(
+                                accentColor = roleColor,
+                                onClick = { onOpenStatement(t.tailorId) }
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(t.fullName, color = Color.White, fontWeight = FontWeight.Bold)
-                                    val sub = if (t.compensationType == TailorCompType.MONTHLY_SALARY) {
-                                        "شهري (${AlgerianMoneyFormatter.formatDzd(t.monthlySalaryDzd ?: 0L)}) • ${t.piecesWorkedCount} قطعة"
-                                    } else {
-                                        "بالقطعة • ${t.piecesWorkedCount} قطعة"
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    AdminAvatarBadge(name = t.fullName, accent = roleColor, size = 46.dp)
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(
+                                            t.fullName,
+                                            color = MyStoreColors.AdminTextPrimary,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.ExtraBold
+                                        )
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            AdminStatusPill(
+                                                label = if (isMonthly) "شهري" else "بالقطعة",
+                                                color = roleColor
+                                            )
+                                            Text(
+                                                "${t.piecesWorkedCount} قطعة",
+                                                color = MyStoreColors.AdminTextSecondary,
+                                                style = MaterialTheme.typography.labelSmall
+                                            )
+                                        }
                                     }
-                                    Text(sub, color = Color.White.copy(alpha = 0.75f), style = MaterialTheme.typography.bodySmall)
-                                }
-                                Column(horizontalAlignment = Alignment.End) {
-                                    Text(balanceText, color = balanceColor, fontWeight = FontWeight.ExtraBold)
-                                    Text("الكشف والمحاسبة ◄", color = MyStoreColors.CyanAccent, style = MaterialTheme.typography.labelSmall)
+                                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        AdminStatusPill(label = balanceText, color = balanceColor, icon = balIcon)
+                                        Text(
+                                            "الكشف والمحاسبة",
+                                            color = MyStoreColors.AdminTextMuted,
+                                            style = MaterialTheme.typography.labelSmall
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -363,71 +390,100 @@ fun AdminAtelierTab(
             3 -> {
                 val sum = state.atelierSummary
                 if (sum == null) {
-                    AdminGlassCard(modifier = Modifier.fillMaxWidth()) {
-                        Text("جارٍ تحميل ملخص ورشة الخياطة...", color = Color.White)
-                    }
+                    AdminEmptyState(
+                        icon = Icons.Rounded.Savings,
+                        title = "جارٍ تحميل ملخص الورشة",
+                        subtitle = "يتم احتساب فائض كل نشاط ومستحقات الخياطين..."
+                    )
                 } else {
+                    val scrollState = rememberScrollState()
+                    val profitColor = if (sum.atelierNetProfitDzd >= 0) MyStoreColors.AdminEmerald else MyStoreColors.AdminRose
+                    val maxRetained = maxOf(
+                        sum.tailoringAtelierRetainedDzd,
+                        sum.bricoleAtelierRetainedDzd,
+                        sum.readyMadeAtelierRetainedDzd,
+                        1L
+                    )
+
                     Column(
-                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(scrollState),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        val profitColor = if (sum.atelierNetProfitDzd >= 0) MyStoreColors.EmeraldGlow else MyStoreColors.RoseGlow
-                        AdminGlassCard(modifier = Modifier.fillMaxWidth(), accentColor = profitColor) {
-                            Text("صافي فائدة ورشة الخياطة (كاس لاتولي)", color = Color.White.copy(alpha = 0.8f))
+                        AdminHeroCard(accentColor = profitColor) {
+                            AdminStatusPill(
+                                label = if (sum.atelierNetProfitDzd >= 0) "ورشة رابحة" else "عجز بالورشة",
+                                color = profitColor,
+                                icon = if (sum.atelierNetProfitDzd >= 0) Icons.AutoMirrored.Rounded.TrendingUp else Icons.AutoMirrored.Rounded.TrendingDown
+                            )
+                            Text("صافي فائدة ورشة الخياطة (كاس لاتولي)", color = MyStoreColors.AdminTextSecondary, style = MaterialTheme.typography.bodySmall)
                             Text(
                                 AlgerianMoneyFormatter.formatDzd(sum.atelierNetProfitDzd),
-                                style = MaterialTheme.typography.headlineMedium,
+                                style = MaterialTheme.typography.headlineLarge,
                                 fontWeight = FontWeight.Black,
                                 color = profitColor
                             )
                             Text(
                                 "فائض الورشة (${AlgerianMoneyFormatter.formatDzd(sum.totalAtelierRetainedDzd)}) − رواتب الشهريين (${AlgerianMoneyFormatter.formatDzd(sum.totalMonthlySalariesDzd)})",
-                                color = Color.White.copy(alpha = 0.72f),
-                                style = MaterialTheme.typography.bodySmall
+                                color = MyStoreColors.AdminTextSecondary,
+                                style = MaterialTheme.typography.labelSmall
                             )
                         }
 
-                        // Breakdown by activity card
-                        AdminGlassCard(modifier = Modifier.fillMaxWidth(), accentColor = MyStoreColors.CyanAccent) {
-                            Text(
-                                "فائض الورشة حسب النشاط",
-                                color = Color.White,
-                                fontWeight = FontWeight.ExtraBold,
-                                modifier = Modifier.padding(bottom = 6.dp)
+                        // Breakdown by activity with proportional bars
+                        AdminLuxuryCard(accentColor = MyStoreColors.AdminSky) {
+                            AdminSectionHeader(
+                                title = "فائض الورشة حسب النشاط",
+                                subtitle = "مفصول بين التفصيل والبريكول والجاهز",
+                                icon = Icons.Rounded.DonutLarge,
+                                accent = MyStoreColors.AdminSky
                             )
                             AtelierActivityRow(
                                 label = "تفصيل العبايات (${sum.tailoringAllocatedCount})",
                                 poolDzd = sum.tailoringAllocatedPoolDzd,
                                 retainedDzd = sum.tailoringAtelierRetainedDzd,
-                                accent = MyStoreColors.CyanAccent
+                                ratio = (sum.tailoringAtelierRetainedDzd.toFloat() / maxRetained.toFloat()).coerceIn(0f, 1f),
+                                icon = Icons.Rounded.ContentCut,
+                                accent = MyStoreColors.AdminSky
                             )
-                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = Color.White.copy(alpha = 0.12f))
+                            HorizontalDivider(color = MyStoreColors.AdminHairline)
                             AtelierActivityRow(
                                 label = "البريكول والتعديلات (${sum.bricoleAllocatedCount})",
                                 poolDzd = sum.bricoleAllocatedPoolDzd,
                                 retainedDzd = sum.bricoleAtelierRetainedDzd,
-                                accent = MyStoreColors.GoldAccent
+                                ratio = (sum.bricoleAtelierRetainedDzd.toFloat() / maxRetained.toFloat()).coerceIn(0f, 1f),
+                                icon = Icons.Rounded.Build,
+                                accent = MyStoreColors.AdminGold
                             )
-                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp), color = Color.White.copy(alpha = 0.12f))
+                            HorizontalDivider(color = MyStoreColors.AdminHairline)
                             AtelierActivityRow(
                                 label = "إنتاج الجاهز (${sum.readyMadeAllocatedCount})",
                                 poolDzd = sum.readyMadeAllocatedPoolDzd,
                                 retainedDzd = sum.readyMadeAtelierRetainedDzd,
-                                accent = MyStoreColors.EmeraldGlow
+                                ratio = (sum.readyMadeAtelierRetainedDzd.toFloat() / maxRetained.toFloat()).coerceIn(0f, 1f),
+                                icon = Icons.Rounded.Checkroom,
+                                accent = MyStoreColors.AdminEmerald
                             )
                         }
 
-                        AdminGlassCard(modifier = Modifier.fillMaxWidth()) {
-                            AtelierMetricRow("إجمالي الخياطة الموزّعة", sum.totalAllocatedPoolDzd, Color.White)
-                            AtelierMetricRow("حصة خياطي القطعة", sum.totalPieceRateAllocatedDzd, MyStoreColors.CyanAccent)
-                            AtelierMetricRow("فائض كاس لاتولي المتجمع", sum.totalAtelierRetainedDzd, MyStoreColors.EmeraldGlow)
-                            HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp), color = Color.White.copy(alpha = 0.15f))
-                            AtelierMetricRow("رواتب الخياطين الشهريين", sum.totalMonthlySalariesDzd, MyStoreColors.RoseGlow)
-                            AtelierMetricRow("أعمال بانتظار التوزيع (${sum.unallocatedItemsCount})", sum.unallocatedPoolDzd, MyStoreColors.GoldAccent)
-                            AtelierMetricRow("دفعات جاهز مفتوحة (${sum.openReadyMadeBatchesCount})", sum.wipReadyMadeFabricDzd, MyStoreColors.GoldAccent)
-                            AtelierMetricRow("مستحقات الخياطين الحالية", sum.namedTailorsPayableDzd, MyStoreColors.CyanAccent)
-                            AtelierMetricRow("سلف مفتوحة عند الخياطين", sum.totalTailorAdvancesDzd, MyStoreColors.GoldAccent)
+                        AdminLuxuryCard {
+                            AdminSectionHeader(
+                                title = "التفاصيل المحاسبية للورشة",
+                                icon = Icons.AutoMirrored.Rounded.ReceiptLong,
+                                accent = MyStoreColors.AdminGold
+                            )
+                            AtelierMetricRow("إجمالي الخياطة الموزّعة", sum.totalAllocatedPoolDzd, MyStoreColors.AdminTextPrimary)
+                            AtelierMetricRow("حصة خياطي القطعة", sum.totalPieceRateAllocatedDzd, MyStoreColors.AdminSky)
+                            AtelierMetricRow("فائض كاس لاتولي المتجمع", sum.totalAtelierRetainedDzd, MyStoreColors.AdminEmerald)
+                            HorizontalDivider(color = MyStoreColors.AdminHairline)
+                            AtelierMetricRow("رواتب الخياطين الشهريين", sum.totalMonthlySalariesDzd, MyStoreColors.AdminRose)
+                            AtelierMetricRow("أعمال بانتظار التوزيع (${sum.unallocatedItemsCount})", sum.unallocatedPoolDzd, MyStoreColors.AdminGold)
+                            AtelierMetricRow("دفعات جاهز مفتوحة (${sum.openReadyMadeBatchesCount})", sum.wipReadyMadeFabricDzd, MyStoreColors.AdminViolet)
+                            AtelierMetricRow("مستحقات الخياطين الحالية", sum.namedTailorsPayableDzd, MyStoreColors.AdminSky)
+                            AtelierMetricRow("سلف مفتوحة عند الخياطين", sum.totalTailorAdvancesDzd, MyStoreColors.AdminGold)
                         }
+                        Spacer(Modifier.height(12.dp))
                     }
                 }
             }
@@ -440,53 +496,54 @@ fun AdminAtelierTab(
         var phone by remember { mutableStateOf("") }
         var compType by remember { mutableStateOf(TailorCompType.PIECE_RATE) }
         var salaryStr by remember { mutableStateOf("") }
+        val validSalary = compType == TailorCompType.PIECE_RATE || (salaryStr.toLongOrNull() ?: 0L) > 0L
 
-        AlertDialog(
-            onDismissRequest = { showCreateTailor = false },
-            title = { Text("إضافة خياط / خياطة") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(value = fullName, onValueChange = { fullName = it }, label = { Text("الاسم الكامل *") })
-                    OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("الهاتف (اختياري)") })
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = compType == TailorCompType.PIECE_RATE,
-                            onClick = { compType = TailorCompType.PIECE_RATE },
-                            label = { Text("بالقطعة") }
-                        )
-                        FilterChip(
-                            selected = compType == TailorCompType.MONTHLY_SALARY,
-                            onClick = { compType = TailorCompType.MONTHLY_SALARY },
-                            label = { Text("شهري") }
-                        )
-                    }
-                    if (compType == TailorCompType.MONTHLY_SALARY) {
-                        DzdAmountField(value = salaryStr, onValueChange = { salaryStr = it }, label = "الراتب الشهري (دج) *")
-                    }
-                }
-            },
-            confirmButton = {
-                val validSalary = compType == TailorCompType.PIECE_RATE || (salaryStr.toLongOrNull() ?: 0L) > 0L
-                Button(
-                    enabled = !state.isSubmitting && fullName.trim().length >= 2 && validSalary,
-                    onClick = {
-                        onCreateTailor(
-                            CreateTailorAdminRequest(
-                                fullName = fullName.trim(),
-                                phone = phone.trim().ifBlank { null },
-                                compensationType = compType,
-                                monthlySalaryDzd = if (compType == TailorCompType.MONTHLY_SALARY) salaryStr.toLong() else null
-                            )
-                        )
-                        showCreateTailor = false
-                    }
-                ) { Text("حفظ") }
-            },
-            dismissButton = { TextButton(onClick = { showCreateTailor = false }) { Text("إلغاء") } }
-        )
+        AdminModalDialog(
+            title = "إضافة خياط / خياطة",
+            subtitle = "اختر نظام الدفع (بالقطعة أو شهري)",
+            icon = Icons.Rounded.PersonAdd,
+            confirmText = "حفظ الخياط",
+            confirmEnabled = !state.isSubmitting && fullName.trim().length >= 2 && validSalary,
+            onDismiss = { showCreateTailor = false },
+            onConfirm = {
+                onCreateTailor(
+                    CreateTailorAdminRequest(
+                        fullName = fullName.trim(),
+                        phone = phone.trim().ifBlank { null },
+                        compensationType = compType,
+                        monthlySalaryDzd = if (compType == TailorCompType.MONTHLY_SALARY) salaryStr.toLong() else null
+                    )
+                )
+                showCreateTailor = false
+            }
+        ) {
+            OutlinedTextField(value = fullName, onValueChange = { fullName = it }, label = { Text("الاسم الكامل *") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(value = phone, onValueChange = { phone = it }, label = { Text("رقم الهاتف (اختياري)") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AdminPillButton(
+                    label = "بالقطعة",
+                    selected = compType == TailorCompType.PIECE_RATE,
+                    onClick = { compType = TailorCompType.PIECE_RATE },
+                    icon = Icons.Rounded.ContentCut,
+                    accent = MyStoreColors.AdminSky,
+                    modifier = Modifier.weight(1f)
+                )
+                AdminPillButton(
+                    label = "راتب شهري",
+                    selected = compType == TailorCompType.MONTHLY_SALARY,
+                    onClick = { compType = TailorCompType.MONTHLY_SALARY },
+                    icon = Icons.AutoMirrored.Rounded.EventNote,
+                    accent = MyStoreColors.AdminViolet,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            if (compType == TailorCompType.MONTHLY_SALARY) {
+                DzdAmountField(value = salaryStr, onValueChange = { salaryStr = it }, label = "الراتب الشهري (دج) *")
+            }
+        }
     }
 
-    // Dialog 2: Single Allocate Work Item
+    // Dialog 2: Single Allocate Work
     allocateTarget?.let { work ->
         AllocateWorkDialog(
             work = work,
@@ -500,7 +557,7 @@ fun AdminAtelierTab(
         )
     }
 
-    // Dialog 3: Bulk Allocate Work Items
+    // Dialog 3: Bulk Allocate Work
     bulkAllocateTargets?.let { itemsList ->
         if (itemsList.isNotEmpty()) {
             BulkAllocateWorkDialog(
@@ -517,7 +574,7 @@ fun AdminAtelierTab(
         }
     }
 
-    // Dialog 4: Single Tailor Statement & Settlement
+    // Dialog 4: Tailor Statement & Settlement
     state.selectedTailorStatement?.let { stmt ->
         TailorStatementDialog(
             statement = stmt,
@@ -531,29 +588,92 @@ fun AdminAtelierTab(
 }
 
 @Composable
+private fun CategoryTabCard(
+    title: String,
+    count: Int,
+    totalDzd: Long,
+    icon: ImageVector,
+    accent: Color,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = if (selected) accent.copy(alpha = 0.16f) else MyStoreColors.AdminSurface,
+        border = BorderStroke(
+            if (selected) 1.5.dp else 1.dp,
+            if (selected) accent.copy(alpha = 0.72f) else MyStoreColors.AdminHairline
+        ),
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick)
+    ) {
+        Column(
+            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AdminIconBadge(icon = icon, tint = accent, size = 28.dp, iconSize = 15.dp)
+                Text(
+                    "$count",
+                    color = if (selected) accent else MyStoreColors.AdminTextPrimary,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Black
+                )
+            }
+            Text(
+                title,
+                color = if (selected) accent else MyStoreColors.AdminTextPrimary,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1
+            )
+            Text(
+                AlgerianMoneyFormatter.formatDzd(totalDzd),
+                color = MyStoreColors.AdminTextSecondary,
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
 private fun UnallocatedWorkCard(
     item: UnallocatedTailorWorkDto,
     checked: Boolean,
     onToggleCheck: () -> Unit,
     onClick: () -> Unit
 ) {
-    AdminGlassCard(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
+    val accent = workCategoryColor(item.workCategory)
+    AdminLuxuryCard(
+        accentColor = if (checked) MyStoreColors.AdminEmerald else accent,
+        onClick = onClick,
+        contentPadding = PaddingValues(12.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Checkbox(
-                checked = checked,
-                onCheckedChange = { onToggleCheck() }
-            )
+            Checkbox(checked = checked, onCheckedChange = { onToggleCheck() })
+            AdminIconBadge(icon = workCategoryIcon(item.workCategory), tint = accent, size = 36.dp, iconSize = 18.dp)
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 val prefix = item.orderNumber?.let { "طلب #$it — " } ?: "جاهز — "
-                Text("$prefix${item.title}", color = Color.White, fontWeight = FontWeight.Bold)
+                Text(
+                    "$prefix${item.title}",
+                    color = MyStoreColors.AdminTextPrimary,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
                 val meta = buildList {
                     item.modelStyle?.takeIf { it.isNotBlank() }?.let { add("موديل: $it") }
                     item.sizeLabel?.takeIf { it.isNotBlank() }?.let { add("مقاس: $it") }
@@ -562,57 +682,83 @@ private fun UnallocatedWorkCard(
                 }
                 Text(
                     meta.joinToString(" • "),
-                    color = Color.White.copy(alpha = 0.72f),
-                    style = MaterialTheme.typography.bodySmall
+                    color = MyStoreColors.AdminTextSecondary,
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
-            Column(horizontalAlignment = Alignment.End) {
+            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     AlgerianMoneyFormatter.formatDzd(item.poolAmountDzd),
-                    color = MyStoreColors.GoldAccent,
-                    fontWeight = FontWeight.ExtraBold
+                    color = MyStoreColors.AdminGold,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Black
                 )
-                Text(
-                    "اضغط للتوزيع",
-                    color = MyStoreColors.CyanAccent,
-                    style = MaterialTheme.typography.labelSmall
-                )
+                AdminStatusPill("توزيع", accent)
             }
         }
     }
 }
 
 @Composable
-private fun AtelierActivityRow(label: String, poolDzd: Long, retainedDzd: Long, accent: Color) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(label, color = Color.White, fontWeight = FontWeight.Bold)
+private fun AtelierActivityRow(
+    label: String,
+    poolDzd: Long,
+    retainedDzd: Long,
+    ratio: Float,
+    icon: ImageVector,
+    accent: Color
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(vertical = 2.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            AdminIconBadge(icon = icon, tint = accent, size = 34.dp, iconSize = 18.dp)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(label, color = MyStoreColors.AdminTextPrimary, fontWeight = FontWeight.Bold)
+                Text(
+                    "الموزّع: ${AlgerianMoneyFormatter.formatDzd(poolDzd)}",
+                    color = MyStoreColors.AdminTextSecondary,
+                    style = MaterialTheme.typography.labelSmall
+                )
+            }
             Text(
-                "إجمالي الموزّع: ${AlgerianMoneyFormatter.formatDzd(poolDzd)}",
-                color = Color.White.copy(alpha = 0.68f),
-                style = MaterialTheme.typography.labelSmall
+                "فائض: ${AlgerianMoneyFormatter.formatDzd(retainedDzd)}",
+                color = accent,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.ExtraBold
             )
         }
-        Text(
-            "فائض: ${AlgerianMoneyFormatter.formatDzd(retainedDzd)}",
-            color = accent,
-            fontWeight = FontWeight.ExtraBold
-        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(RoundedCornerShape(50))
+                .background(MyStoreColors.AdminSurfaceSubtle)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(ratio.coerceAtLeast(0.02f))
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(50))
+                    .background(accent)
+            )
+        }
     }
 }
 
 @Composable
 private fun AtelierMetricRow(label: String, amountDzd: Long, color: Color) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
-        horizontalArrangement = Arrangement.SpaceBetween
+        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(label, color = Color.White.copy(alpha = 0.85f))
-        Text(AlgerianMoneyFormatter.formatDzd(amountDzd), color = color, fontWeight = FontWeight.Bold)
+        Text(label, color = MyStoreColors.AdminTextSecondary, style = MaterialTheme.typography.bodySmall)
+        Text(AlgerianMoneyFormatter.formatDzd(amountDzd), color = color, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -640,93 +786,83 @@ private fun AllocateWorkDialog(
         t != null && (t.compensationType == TailorCompType.MONTHLY_SALARY || (amountInputs[tid]?.toLongOrNull() ?: 0L) > 0L)
     } && pieceTotal <= work.poolAmountDzd
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Column {
-                Text("توزيع: ${work.title}", fontWeight = FontWeight.Bold)
-                Text(
-                    "${formatWorkCategoryAr(work.workCategory)} • حق الخياطة: ${AlgerianMoneyFormatter.formatDzd(work.poolAmountDzd)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-        },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                if (tailors.isEmpty()) {
-                    Text("أضف خياطاً واحداً على الأقل من تبويب «الخياطون» أولاً.")
+    AdminModalDialog(
+        title = "توزيع: ${work.title}",
+        subtitle = "${formatWorkCategoryAr(work.workCategory)} • حق الخياطة: ${AlgerianMoneyFormatter.formatDzd(work.poolAmountDzd)}",
+        icon = workCategoryIcon(work.workCategory),
+        iconTint = workCategoryColor(work.workCategory),
+        confirmText = "حفظ التوزيع",
+        confirmEnabled = !isSubmitting && allSelectedValid,
+        onDismiss = onDismiss,
+        onConfirm = {
+            val lines = selectedIds.mapNotNull { tid ->
+                val t = tailors.find { it.tailorId == tid } ?: return@mapNotNull null
+                if (t.compensationType == TailorCompType.PIECE_RATE) {
+                    AllocateWorkLineInput(
+                        tailorId = tid,
+                        payableAmountDzd = amountInputs[tid]?.toLongOrNull() ?: 0L
+                    )
                 } else {
-                    Text("اختر من خدم القطعة (واحد أو أكثر):", fontWeight = FontWeight.SemiBold)
-                    TailorSplitSelector(
-                        tailors = tailors,
-                        poolPerItemDzd = work.poolAmountDzd,
-                        selectedIds = selectedIds,
-                        amountInputs = amountInputs,
-                        amountLabelPrefix = "حصة"
-                    )
-
-                    Surface(
-                        color = if (atelierRetained >= 0) MyStoreColors.SuccessEmerald.copy(alpha = 0.14f)
-                        else MyStoreColors.DangerRed.copy(alpha = 0.18f),
-                        shape = MaterialTheme.shapes.medium,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("للخياطين بالقطعة: ${AlgerianMoneyFormatter.formatDzd(pieceTotal)}", fontWeight = FontWeight.SemiBold)
-                            Text(
-                                if (atelierRetained >= 0) "الباقي لكاس لاتولي: ${AlgerianMoneyFormatter.formatDzd(atelierRetained)}"
-                                else "خطأ: المجموع يتجاوز حق الخياطة!",
-                                fontWeight = FontWeight.ExtraBold,
-                                color = if (atelierRetained >= 0) MyStoreColors.SuccessEmerald else MyStoreColors.DangerRed
-                            )
-                        }
-                    }
-
-                    OutlinedTextField(
-                        value = notes,
-                        onValueChange = { notes = it },
-                        label = { Text("ملاحظة (اختياري)") },
-                        modifier = Modifier.fillMaxWidth()
+                    AllocateWorkLineInput(
+                        tailorId = tid,
+                        payableAmountDzd = 0L,
+                        productivityValueDzd = work.poolAmountDzd / selectedIds.size.coerceAtLeast(1)
                     )
                 }
             }
-        },
-        confirmButton = {
-            Button(
-                enabled = !isSubmitting && allSelectedValid,
-                onClick = {
-                    val lines = selectedIds.mapNotNull { tid ->
-                        val t = tailors.find { it.tailorId == tid } ?: return@mapNotNull null
-                        if (t.compensationType == TailorCompType.PIECE_RATE) {
-                            AllocateWorkLineInput(
-                                tailorId = tid,
-                                payableAmountDzd = amountInputs[tid]?.toLongOrNull() ?: 0L
-                            )
-                        } else {
-                            AllocateWorkLineInput(
-                                tailorId = tid,
-                                payableAmountDzd = 0L,
-                                productivityValueDzd = work.poolAmountDzd / selectedIds.size.coerceAtLeast(1)
-                            )
-                        }
-                    }
-                    onConfirm(
-                        AllocateTailorWorkRequest(
-                            sourceType = work.sourceType,
-                            sourceId = work.sourceId,
-                            lines = lines,
-                            notes = notes.trim().ifBlank { null }
-                        )
+            onConfirm(
+                AllocateTailorWorkRequest(
+                    sourceType = work.sourceType,
+                    sourceId = work.sourceId,
+                    lines = lines,
+                    notes = notes.trim().ifBlank { null }
+                )
+            )
+        }
+    ) {
+        if (tailors.isEmpty()) {
+            Text("أضف خياطاً واحداً على الأقل من تبويب «الخياطون» أولاً.", color = MyStoreColors.AdminTextSecondary)
+        } else {
+            Text("اختر من خدم القطعة (واحد أو أكثر):", color = MyStoreColors.AdminTextPrimary, fontWeight = FontWeight.SemiBold)
+            TailorSplitSelector(
+                tailors = tailors,
+                poolPerItemDzd = work.poolAmountDzd,
+                selectedIds = selectedIds,
+                amountInputs = amountInputs,
+                amountLabelPrefix = "حصة"
+            )
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = if (atelierRetained >= 0) MyStoreColors.AdminEmeraldSoft else MyStoreColors.AdminRoseSoft,
+                border = BorderStroke(
+                    1.dp,
+                    if (atelierRetained >= 0) MyStoreColors.AdminEmerald.copy(alpha = 0.45f) else MyStoreColors.AdminRose.copy(alpha = 0.45f)
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        "للخياطين بالقطعة: ${AlgerianMoneyFormatter.formatDzd(pieceTotal)}",
+                        color = MyStoreColors.AdminTextPrimary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        if (atelierRetained >= 0) "الباقي لكاس لاتولي: ${AlgerianMoneyFormatter.formatDzd(atelierRetained)}"
+                        else "خطأ: المجموع يتجاوز حق الخياطة!",
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (atelierRetained >= 0) MyStoreColors.AdminEmerald else MyStoreColors.AdminRose
                     )
                 }
-            ) { Text("حفظ التوزيع") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
-    )
+            }
+            OutlinedTextField(
+                value = notes,
+                onValueChange = { notes = it },
+                label = { Text("ملاحظة (اختياري)") },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
 }
 
 @Composable
@@ -757,97 +893,90 @@ private fun BulkAllocateWorkDialog(
         t != null && (t.compensationType == TailorCompType.MONTHLY_SALARY || (amountInputs[tid]?.toLongOrNull() ?: 0L) > 0L)
     } && pieceTotalPerItem <= minPool
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Column {
-                Text("توزيع جماعي (${items.size} قطعة)", fontWeight = FontWeight.ExtraBold)
-                Text(
-                    "الحد الأدنى للقطعة: ${AlgerianMoneyFormatter.formatDzd(minPool)} • المجموع: ${AlgerianMoneyFormatter.formatDzd(totalPool)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.primary
-                )
-            }
-        },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                if (tailors.isEmpty()) {
-                    Text("أضف خياطاً واحداً على الأقل من تبويب «الخياطون» أولاً.")
+    AdminModalDialog(
+        title = "توزيع جماعي (${items.size} قطعة)",
+        subtitle = "أقل مبلغ للقطعة: ${AlgerianMoneyFormatter.formatDzd(minPool)} • المجموع: ${AlgerianMoneyFormatter.formatDzd(totalPool)}",
+        icon = Icons.Rounded.DynamicFeed,
+        iconTint = MyStoreColors.AdminEmerald,
+        confirmColor = MyStoreColors.AdminEmerald,
+        confirmTextColor = Color(0xFF041D15),
+        confirmText = "تأكيد التوزيع الجماعي",
+        confirmEnabled = !isSubmitting && allSelectedValid,
+        onDismiss = onDismiss,
+        onConfirm = {
+            val lines = selectedIds.mapNotNull { tid ->
+                val t = tailors.find { it.tailorId == tid } ?: return@mapNotNull null
+                if (t.compensationType == TailorCompType.PIECE_RATE) {
+                    AllocateWorkLineInput(
+                        tailorId = tid,
+                        payableAmountDzd = amountInputs[tid]?.toLongOrNull() ?: 0L
+                    )
                 } else {
-                    Text("تُطبَّق نفس الحصة للقطعة الواحدة على جميع القطع المختارة دفعة واحدة:", style = MaterialTheme.typography.bodySmall)
-                    TailorSplitSelector(
-                        tailors = tailors,
-                        poolPerItemDzd = minPool,
-                        selectedIds = selectedIds,
-                        amountInputs = amountInputs,
-                        amountLabelPrefix = "حصة القطعة لـ"
-                    )
-
-                    Surface(
-                        color = if (pieceTotalPerItem <= minPool) MyStoreColors.SuccessEmerald.copy(alpha = 0.14f)
-                        else MyStoreColors.DangerRed.copy(alpha = 0.18f),
-                        shape = MaterialTheme.shapes.medium,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                "إجمالي للخياطين (${items.size}×${AlgerianMoneyFormatter.formatDzd(pieceTotalPerItem)}): ${AlgerianMoneyFormatter.formatDzd(pieceTotalAll)}",
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Text(
-                                if (pieceTotalPerItem <= minPool)
-                                    "إجمالي لكاس لاتولي: ${AlgerianMoneyFormatter.formatDzd(atelierRetainedAll)}"
-                                else
-                                    "خطأ: حصة القطعة تتجاوز أقل مبلغ (${AlgerianMoneyFormatter.formatDzd(minPool)})!",
-                                fontWeight = FontWeight.ExtraBold,
-                                color = if (pieceTotalPerItem <= minPool) MyStoreColors.SuccessEmerald else MyStoreColors.DangerRed
-                            )
-                        }
-                    }
-
-                    OutlinedTextField(
-                        value = notes,
-                        onValueChange = { notes = it },
-                        label = { Text("ملاحظة (اختياري)") },
-                        modifier = Modifier.fillMaxWidth()
+                    AllocateWorkLineInput(
+                        tailorId = tid,
+                        payableAmountDzd = 0L,
+                        productivityValueDzd = minPool / selectedIds.size.coerceAtLeast(1)
                     )
                 }
             }
-        },
-        confirmButton = {
-            Button(
-                enabled = !isSubmitting && allSelectedValid,
-                onClick = {
-                    val lines = selectedIds.mapNotNull { tid ->
-                        val t = tailors.find { it.tailorId == tid } ?: return@mapNotNull null
-                        if (t.compensationType == TailorCompType.PIECE_RATE) {
-                            AllocateWorkLineInput(
-                                tailorId = tid,
-                                payableAmountDzd = amountInputs[tid]?.toLongOrNull() ?: 0L
-                            )
-                        } else {
-                            AllocateWorkLineInput(
-                                tailorId = tid,
-                                payableAmountDzd = 0L,
-                                productivityValueDzd = minPool / selectedIds.size.coerceAtLeast(1)
-                            )
-                        }
-                    }
-                    onConfirm(
-                        BulkAllocateTailorWorkRequest(
-                            items = items.map { BulkAllocateTargetInput(it.sourceType, it.sourceId) },
-                            lines = lines,
-                            notes = notes.trim().ifBlank { null }
-                        )
+            onConfirm(
+                BulkAllocateTailorWorkRequest(
+                    items = items.map { BulkAllocateTargetInput(it.sourceType, it.sourceId) },
+                    lines = lines,
+                    notes = notes.trim().ifBlank { null }
+                )
+            )
+        }
+    ) {
+        if (tailors.isEmpty()) {
+            Text("أضف خياطاً واحداً على الأقل من تبويب «الخياطون» أولاً.", color = MyStoreColors.AdminTextSecondary)
+        } else {
+            Text(
+                "تُطبَّق نفس الحصة للقطعة الواحدة على جميع القطع المختارة دفعة واحدة:",
+                color = MyStoreColors.AdminTextSecondary,
+                style = MaterialTheme.typography.bodySmall
+            )
+            TailorSplitSelector(
+                tailors = tailors,
+                poolPerItemDzd = minPool,
+                selectedIds = selectedIds,
+                amountInputs = amountInputs,
+                amountLabelPrefix = "حصة القطعة لـ"
+            )
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = if (pieceTotalPerItem <= minPool) MyStoreColors.AdminEmeraldSoft else MyStoreColors.AdminRoseSoft,
+                border = BorderStroke(
+                    1.dp,
+                    if (pieceTotalPerItem <= minPool) MyStoreColors.AdminEmerald.copy(alpha = 0.45f) else MyStoreColors.AdminRose.copy(alpha = 0.45f)
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        "إجمالي للخياطين (${items.size}×${AlgerianMoneyFormatter.formatDzd(pieceTotalPerItem)}): ${AlgerianMoneyFormatter.formatDzd(pieceTotalAll)}",
+                        color = MyStoreColors.AdminTextPrimary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        if (pieceTotalPerItem <= minPool)
+                            "إجمالي لكاس لاتولي: ${AlgerianMoneyFormatter.formatDzd(atelierRetainedAll)}"
+                        else
+                            "خطأ: حصة القطعة تتجاوز أقل مبلغ (${AlgerianMoneyFormatter.formatDzd(minPool)})!",
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (pieceTotalPerItem <= minPool) MyStoreColors.AdminEmerald else MyStoreColors.AdminRose
                     )
                 }
-            ) { Text("تأكيد التوزيع الجماعي") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } }
-    )
+            }
+            OutlinedTextField(
+                value = notes,
+                onValueChange = { notes = it },
+                label = { Text("ملاحظة (اختياري)") },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
 }
 
 @Composable
@@ -860,7 +989,14 @@ private fun TailorSplitSelector(
 ) {
     tailors.forEach { t ->
         val isSelected = selectedIds.contains(t.tailorId)
-        ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+        val isMonthly = t.compensationType == TailorCompType.MONTHLY_SALARY
+        val accent = if (isMonthly) MyStoreColors.AdminViolet else MyStoreColors.AdminSky
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = if (isSelected) accent.copy(alpha = 0.12f) else MyStoreColors.AdminSurface,
+            border = BorderStroke(1.dp, if (isSelected) accent.copy(alpha = 0.55f) else MyStoreColors.AdminHairline),
+            modifier = Modifier.fillMaxWidth()
+        ) {
             Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth().clickable {
@@ -869,49 +1005,54 @@ private fun TailorSplitSelector(
                             amountInputs.remove(t.tailorId)
                         } else {
                             selectedIds.add(t.tailorId)
-                            if (t.compensationType == TailorCompType.PIECE_RATE && amountInputs[t.tailorId].isNullOrBlank()) {
+                            if (!isMonthly && amountInputs[t.tailorId].isNullOrBlank()) {
                                 amountInputs[t.tailorId] = (poolPerItemDzd / 3L).coerceAtLeast(1L).toString()
                             }
                         }
                     },
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(
-                            checked = isSelected,
-                            onCheckedChange = { checked ->
-                                if (checked) {
-                                    if (!selectedIds.contains(t.tailorId)) selectedIds.add(t.tailorId)
-                                    if (t.compensationType == TailorCompType.PIECE_RATE && amountInputs[t.tailorId].isNullOrBlank()) {
-                                        amountInputs[t.tailorId] = (poolPerItemDzd / 3L).coerceAtLeast(1L).toString()
-                                    }
-                                } else {
-                                    selectedIds.remove(t.tailorId)
-                                    amountInputs.remove(t.tailorId)
+                    Checkbox(
+                        checked = isSelected,
+                        onCheckedChange = { checked ->
+                            if (checked) {
+                                if (!selectedIds.contains(t.tailorId)) selectedIds.add(t.tailorId)
+                                if (!isMonthly && amountInputs[t.tailorId].isNullOrBlank()) {
+                                    amountInputs[t.tailorId] = (poolPerItemDzd / 3L).coerceAtLeast(1L).toString()
                                 }
+                            } else {
+                                selectedIds.remove(t.tailorId)
+                                amountInputs.remove(t.tailorId)
                             }
-                        )
-                        Column {
-                            Text(t.fullName, fontWeight = FontWeight.Bold)
-                            Text(t.compensationType.labelAr, style = MaterialTheme.typography.bodySmall)
                         }
+                    )
+                    AdminAvatarBadge(name = t.fullName, accent = accent, size = 34.dp)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(t.fullName, color = MyStoreColors.AdminTextPrimary, fontWeight = FontWeight.Bold)
+                        Text(t.compensationType.labelAr, color = accent, style = MaterialTheme.typography.labelSmall)
                     }
                 }
 
-                if (isSelected && t.compensationType == TailorCompType.PIECE_RATE) {
+                if (isSelected && !isMonthly) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        AssistChip(
+                        AdminPillButton(
+                            label = "⅓ الثلث",
+                            selected = amountInputs[t.tailorId] == (poolPerItemDzd / 3L).coerceAtLeast(1L).toString(),
                             onClick = { amountInputs[t.tailorId] = (poolPerItemDzd / 3L).coerceAtLeast(1L).toString() },
-                            label = { Text("⅓ الثلث") }
+                            accent = MyStoreColors.AdminSky
                         )
-                        AssistChip(
+                        AdminPillButton(
+                            label = "½ النصف",
+                            selected = amountInputs[t.tailorId] == (poolPerItemDzd / 2L).coerceAtLeast(1L).toString(),
                             onClick = { amountInputs[t.tailorId] = (poolPerItemDzd / 2L).coerceAtLeast(1L).toString() },
-                            label = { Text("½ النصف") }
+                            accent = MyStoreColors.AdminSky
                         )
-                        AssistChip(
+                        AdminPillButton(
+                            label = "كامل",
+                            selected = amountInputs[t.tailorId] == poolPerItemDzd.toString(),
                             onClick = { amountInputs[t.tailorId] = poolPerItemDzd.toString() },
-                            label = { Text("كامل") }
+                            accent = MyStoreColors.AdminGold
                         )
                     }
                     DzdAmountField(
@@ -919,11 +1060,11 @@ private fun TailorSplitSelector(
                         onValueChange = { amountInputs[t.tailorId] = it },
                         label = "$amountLabelPrefix ${t.fullName} (دج)"
                     )
-                } else if (isSelected && t.compensationType == TailorCompType.MONTHLY_SALARY) {
+                } else if (isSelected && isMonthly) {
                     Text(
                         "خياط شهري — يُسجل كإنجاز في ملفه (0 دج زيادة على رصيده والباقي لكاس لاتولي)",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.secondary
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MyStoreColors.AdminViolet
                     )
                 }
             }
@@ -941,167 +1082,185 @@ private fun TailorStatementDialog(
     onSettle: (Long, String?) -> Unit
 ) {
     val t = statement.tailor
-    var activeAction by remember { mutableStateOf<String?>(null) } // "advance", "settle", "salary"
+    var activeAction by remember { mutableStateOf<String?>(null) }
     var amountStr by remember { mutableStateOf("") }
     var noteStr by remember { mutableStateOf("") }
     var monthStr by remember { mutableStateOf("2027-01") }
 
-    val tailoringCount = remember(statement.workLines) {
-        statement.workLines.count { it.workCategory.uppercase() == "TAILORING" }
-    }
-    val bricoleCount = remember(statement.workLines) {
-        statement.workLines.count { it.workCategory.uppercase() == "BRICOLE" }
-    }
-    val readyMadeCount = remember(statement.workLines) {
-        statement.workLines.count { it.workCategory.uppercase() == "READY_MADE" }
+    val tailoringCount = remember(statement.workLines) { statement.workLines.count { it.workCategory.uppercase() == "TAILORING" } }
+    val bricoleCount = remember(statement.workLines) { statement.workLines.count { it.workCategory.uppercase() == "BRICOLE" } }
+    val readyMadeCount = remember(statement.workLines) { statement.workLines.count { it.workCategory.uppercase() == "READY_MADE" } }
+
+    val balLabel = when {
+        t.netBalanceDzd > 0 -> "المتبقي له: ${AlgerianMoneyFormatter.formatDzd(t.netBalanceDzd)}"
+        t.netBalanceDzd < 0 -> "متسلف: ${AlgerianMoneyFormatter.formatDzd(-t.netBalanceDzd)}"
+        else -> "الحساب خالص (0 دج)"
     }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Column {
-                Text(t.fullName, fontWeight = FontWeight.ExtraBold)
-                val balLabel = when {
-                    t.netBalanceDzd > 0 -> "المتبقي له: ${AlgerianMoneyFormatter.formatDzd(t.netBalanceDzd)}"
-                    t.netBalanceDzd < 0 -> "متسلف: ${AlgerianMoneyFormatter.formatDzd(-t.netBalanceDzd)}"
-                    else -> "الحساب خالص (0 دج)"
-                }
-                Text(balLabel, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
-            }
-        },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+    AdminModalDialog(
+        title = t.fullName,
+        subtitle = "${t.compensationType.labelAr} • $balLabel",
+        icon = Icons.Rounded.AccountCircle,
+        iconTint = if (t.netBalanceDzd >= 0) MyStoreColors.AdminEmerald else MyStoreColors.AdminGold,
+        confirmText = "إغلاق",
+        onConfirm = onDismiss,
+        dismissText = "إغلاق",
+        showConfirmButton = false,
+        onDismiss = onDismiss
+    ) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            AdminSecondaryButton(
+                text = "سلفة",
+                icon = Icons.Rounded.MoneyOff,
+                accent = MyStoreColors.AdminGold,
+                onClick = { activeAction = "advance"; amountStr = ""; noteStr = "" },
+                modifier = Modifier.weight(1f)
+            )
+            AdminPrimaryButton(
+                text = "خلاص",
+                icon = Icons.Rounded.Payments,
+                enabled = t.currentPayableDzd > 0,
+                containerColor = MyStoreColors.AdminEmerald,
+                contentColor = Color(0xFF041D15),
+                onClick = {
+                    activeAction = "settle"
+                    amountStr = t.currentPayableDzd.toString()
+                    noteStr = "محاسبة وخلاص"
+                },
+                modifier = Modifier.weight(1f)
+            )
+        }
+        if (t.compensationType == TailorCompType.MONTHLY_SALARY) {
+            AdminSecondaryButton(
+                text = "اعتماد راتب الشهر (يخصم السلفيات تلقائياً)",
+                icon = Icons.AutoMirrored.Rounded.EventNote,
+                accent = MyStoreColors.AdminViolet,
+                onClick = {
+                    activeAction = "salary"
+                    amountStr = (t.monthlySalaryDzd ?: 0L).toString()
+                    noteStr = ""
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        if (activeAction != null) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MyStoreColors.AdminSurface,
+                border = BorderStroke(1.dp, MyStoreColors.AdminHairline),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(
-                        onClick = { activeAction = "advance"; amountStr = ""; noteStr = "" },
-                        modifier = Modifier.weight(1f)
-                    ) { Text("سلفة") }
-                    Button(
-                        enabled = t.currentPayableDzd > 0,
-                        onClick = {
-                            activeAction = "settle"
-                            amountStr = t.currentPayableDzd.toString()
-                            noteStr = "محاسبة وخلاص"
-                        },
-                        modifier = Modifier.weight(1f)
-                    ) { Text("خلاص") }
-                }
-                if (t.compensationType == TailorCompType.MONTHLY_SALARY) {
-                    FilledTonalButton(
-                        onClick = {
-                            activeAction = "salary"
-                            amountStr = (t.monthlySalaryDzd ?: 0L).toString()
-                            noteStr = ""
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("اعتماد راتب الشهر (يخصم السلفيات تلقائياً)") }
-                }
-
-                if (activeAction != null) {
-                    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            when (activeAction) {
-                                "advance" -> {
-                                    Text("تسجيل سلفة من الصندوق", fontWeight = FontWeight.Bold)
-                                    DzdAmountField(value = amountStr, onValueChange = { amountStr = it }, label = "مبلغ السلفة (دج)")
-                                    OutlinedTextField(value = noteStr, onValueChange = { noteStr = it }, label = { Text("ملاحظة") })
-                                    Button(
-                                        enabled = !isSubmitting && (amountStr.toLongOrNull() ?: 0L) > 0L,
-                                        onClick = {
-                                            onGiveAdvance(amountStr.toLong(), noteStr.trim().ifBlank { null })
-                                            activeAction = null
-                                        },
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) { Text("تأكيد السلفة") }
-                                }
-                                "settle" -> {
-                                    Text("محاسبة / صرف الباقي من الصندوق", fontWeight = FontWeight.Bold)
-                                    DzdAmountField(value = amountStr, onValueChange = { amountStr = it }, label = "المبلغ المصروف (دج)")
-                                    OutlinedTextField(value = noteStr, onValueChange = { noteStr = it }, label = { Text("ملاحظة") })
-                                    Button(
-                                        enabled = !isSubmitting && (amountStr.toLongOrNull() ?: 0L) in 1L..t.currentPayableDzd,
-                                        onClick = {
-                                            onSettle(amountStr.toLong(), noteStr.trim().ifBlank { null })
-                                            activeAction = null
-                                        },
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) { Text("تأكيد الخلاص") }
-                                }
-                                "salary" -> {
-                                    Text("اعتماد راتب شهري", fontWeight = FontWeight.Bold)
-                                    OutlinedTextField(value = monthStr, onValueChange = { monthStr = it }, label = { Text("الشهر (YYYY-MM)") })
-                                    DzdAmountField(value = amountStr, onValueChange = { amountStr = it }, label = "الراتب الإجمالي (دج)")
-                                    OutlinedTextField(value = noteStr, onValueChange = { noteStr = it }, label = { Text("ملاحظة") })
-                                    Button(
-                                        enabled = !isSubmitting && monthStr.trim().length == 7 && (amountStr.toLongOrNull() ?: 0L) > 0L,
-                                        onClick = {
-                                            onAccrueSalary(monthStr.trim(), amountStr.toLongOrNull(), noteStr.trim().ifBlank { null })
-                                            activeAction = null
-                                        },
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) { Text("اعتماد الراتب") }
-                                }
-                            }
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    when (activeAction) {
+                        "advance" -> {
+                            Text("تسجيل سلفة من الصندوق", color = MyStoreColors.AdminGold, fontWeight = FontWeight.Bold)
+                            DzdAmountField(value = amountStr, onValueChange = { amountStr = it }, label = "مبلغ السلفة (دج)")
+                            OutlinedTextField(value = noteStr, onValueChange = { noteStr = it }, label = { Text("ملاحظة") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+                            AdminPrimaryButton(
+                                text = "تأكيد السلفة",
+                                icon = Icons.Rounded.Check,
+                                enabled = !isSubmitting && (amountStr.toLongOrNull() ?: 0L) > 0L,
+                                onClick = {
+                                    onGiveAdvance(amountStr.toLong(), noteStr.trim().ifBlank { null })
+                                    activeAction = null
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
                         }
-                    }
-                }
-
-                // Works Done History with category breakdown chips
-                HorizontalDivider()
-                Text("الأعمال المنجزة (${statement.workLines.size})", fontWeight = FontWeight.Bold)
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    AssistChip(onClick = {}, label = { Text("تفصيل: $tailoringCount") })
-                    AssistChip(onClick = {}, label = { Text("بريكول: $bricoleCount") })
-                    AssistChip(onClick = {}, label = { Text("جاهز: $readyMadeCount") })
-                }
-                if (statement.workLines.isEmpty()) {
-                    Text("لا توجد أعمال موزّعة بعد.", style = MaterialTheme.typography.bodySmall)
-                } else {
-                    statement.workLines.take(20).forEach { w ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(w.title, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
-                                Text(
-                                    formatWorkCategoryAr(w.workCategory),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.secondary
-                                )
-                            }
-                            Text(
-                                if (w.payableAmountDzd > 0) "+${AlgerianMoneyFormatter.formatDzd(w.payableAmountDzd)}"
-                                else "شهري",
-                                fontWeight = FontWeight.SemiBold,
-                                style = MaterialTheme.typography.bodySmall
+                        "settle" -> {
+                            Text("محاسبة / صرف الباقي من الصندوق", color = MyStoreColors.AdminEmerald, fontWeight = FontWeight.Bold)
+                            DzdAmountField(value = amountStr, onValueChange = { amountStr = it }, label = "المبلغ المصروف (دج)")
+                            OutlinedTextField(value = noteStr, onValueChange = { noteStr = it }, label = { Text("ملاحظة") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+                            AdminPrimaryButton(
+                                text = "تأكيد الخلاص",
+                                icon = Icons.Rounded.Check,
+                                containerColor = MyStoreColors.AdminEmerald,
+                                contentColor = Color(0xFF041D15),
+                                enabled = !isSubmitting && (amountStr.toLongOrNull() ?: 0L) in 1L..t.currentPayableDzd,
+                                onClick = {
+                                    onSettle(amountStr.toLong(), noteStr.trim().ifBlank { null })
+                                    activeAction = null
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        "salary" -> {
+                            Text("اعتماد راتب شهري", color = MyStoreColors.AdminViolet, fontWeight = FontWeight.Bold)
+                            OutlinedTextField(value = monthStr, onValueChange = { monthStr = it }, label = { Text("الشهر (YYYY-MM)") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+                            DzdAmountField(value = amountStr, onValueChange = { amountStr = it }, label = "الراتب الإجمالي (دج)")
+                            OutlinedTextField(value = noteStr, onValueChange = { noteStr = it }, label = { Text("ملاحظة") }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth())
+                            AdminPrimaryButton(
+                                text = "اعتماد الراتب",
+                                icon = Icons.Rounded.Check,
+                                containerColor = MyStoreColors.AdminViolet,
+                                contentColor = Color(0xFF150E2C),
+                                enabled = !isSubmitting && monthStr.trim().length == 7 && (amountStr.toLongOrNull() ?: 0L) > 0L,
+                                onClick = {
+                                    onAccrueSalary(monthStr.trim(), amountStr.toLongOrNull(), noteStr.trim().ifBlank { null })
+                                    activeAction = null
+                                },
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
                     }
                 }
+            }
+        }
 
-                HorizontalDivider()
-                Text("السلفيات والدفعات (${statement.payoutsAndAdvances.size})", fontWeight = FontWeight.Bold)
-                if (statement.payoutsAndAdvances.isEmpty()) {
-                    Text("لا توجد سلفيات أو دفعات بعد.", style = MaterialTheme.typography.bodySmall)
-                } else {
-                    statement.payoutsAndAdvances.take(15).forEach { p ->
-                        val kindAr = if (p.payoutKind == "ADVANCE") "سلفة" else "خلاص"
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("$kindAr (${p.paidByName})", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                            Text("-${AlgerianMoneyFormatter.formatDzd(p.amountDzd)}", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
-                        }
+        HorizontalDivider(color = MyStoreColors.AdminHairline)
+        Text("الأعمال المنجزة (${statement.workLines.size})", color = MyStoreColors.AdminTextPrimary, fontWeight = FontWeight.Bold)
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            AdminStatusPill("تفصيل: $tailoringCount", MyStoreColors.AdminSky, icon = Icons.Rounded.ContentCut)
+            AdminStatusPill("بريكول: $bricoleCount", MyStoreColors.AdminGold, icon = Icons.Rounded.Build)
+            AdminStatusPill("جاهز: $readyMadeCount", MyStoreColors.AdminEmerald, icon = Icons.Rounded.Checkroom)
+        }
+        if (statement.workLines.isEmpty()) {
+            Text("لا توجد أعمال موزّعة بعد.", color = MyStoreColors.AdminTextSecondary, style = MaterialTheme.typography.bodySmall)
+        } else {
+            statement.workLines.take(20).forEach { w ->
+                val catColor = workCategoryColor(w.workCategory)
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    AdminIconBadge(icon = workCategoryIcon(w.workCategory), tint = catColor, size = 30.dp, iconSize = 15.dp)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(w.title, color = MyStoreColors.AdminTextPrimary, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                        Text(formatWorkCategoryAr(w.workCategory), color = catColor, style = MaterialTheme.typography.labelSmall)
                     }
+                    Text(
+                        if (w.payableAmountDzd > 0) "+${AlgerianMoneyFormatter.formatDzd(w.payableAmountDzd)}" else "شهري",
+                        color = if (w.payableAmountDzd > 0) MyStoreColors.AdminEmerald else MyStoreColors.AdminViolet,
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("إغلاق") } }
-    )
+        }
+
+        HorizontalDivider(color = MyStoreColors.AdminHairline)
+        Text("السلفيات والدفعات (${statement.payoutsAndAdvances.size})", color = MyStoreColors.AdminTextPrimary, fontWeight = FontWeight.Bold)
+        if (statement.payoutsAndAdvances.isEmpty()) {
+            Text("لا توجد سلفيات أو دفعات بعد.", color = MyStoreColors.AdminTextSecondary, style = MaterialTheme.typography.bodySmall)
+        } else {
+            statement.payoutsAndAdvances.take(15).forEach { p ->
+                val isAdv = p.payoutKind == "ADVANCE"
+                val kindAr = if (isAdv) "سلفة" else "خلاص"
+                val col = if (isAdv) MyStoreColors.AdminGold else MyStoreColors.AdminEmerald
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("$kindAr (${p.paidByName})", color = MyStoreColors.AdminTextSecondary, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                    Text("-${AlgerianMoneyFormatter.formatDzd(p.amountDzd)}", color = col, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
 }
